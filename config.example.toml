@@ -1,0 +1,36 @@
+# term-saver configuration
+# Copy to ~/.config/term-saver/config.toml, or point TERM_SAVER_CONFIG at any file.
+# Every key is optional; the values below are the defaults.
+
+# Seconds of user inactivity before the screensaver appears.
+idle_seconds = 150
+
+# Terminal animation frame rate (1-240).
+frame_rate = 30
+
+# Monospace font for the VTE terminal.
+font_family = "Iosevka SS15"
+font_size = 18
+
+# Opacity of a pure black overlay drawn over the animation, 0.0 (none) to 1.0 (black).
+# 0.2 dims bright colours to cut OLED light output without hiding the animation.
+dim = 0.2
+
+# Slowly move the terminal inside the monitor so glyph edges never sit still.
+# Only the position changes; the pty size stays constant. When pixel_shift is
+# false (or pixel_shift_margin <= 2) the terminal is not oversized and stays at
+# offset (0,0).
+pixel_shift = true
+pixel_shift_seconds = 60
+pixel_shift_margin = 8  # 0..4096; shifting needs at least 3
+
+# Animation selection.
+# - animation = "random" picks a random animation from the pool and rotates to
+#   another one (never the same twice in a row) every animation_seconds.
+# - animation = "snake" (or any name from --list-animations) pins that animation.
+# - animations = [...] is an allowlist for random rotation (empty = all).
+# - exclude_animations = [...] removes names from random rotation.
+animation = "random"
+animations = []
+exclude_animations = []
+animation_seconds = 45
