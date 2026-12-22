@@ -7,6 +7,7 @@ name = "term-saver"
 version = "1.0.0"
 description = "OLED-friendly truecolour terminal screensaver for GNOME Wayland and WSL."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
 dependencies = []
 

@@ -324,3 +324,7 @@ runs it prints nothing except ANSI escape sequences; driver diagnostics go to
 
   Also confirm `/etc/wsl.conf` does not set `[interop] enabled=false`.
   `term-saver show --terminal` works even when Windows interop is unavailable.
+
+## License
+
+[MIT](LICENSE)
