@@ -34,3 +34,11 @@ animation = "random"
 animations = []
 exclude_animations = []
 animation_seconds = 45
+
+# Backend used when running under WSL:
+# - "auto": prefer Windows Terminal fullscreen (wt.exe), then WSLg (GTK4/VTE),
+#           then the current terminal for interactive `term-saver show`.
+# - "wt": launch a fullscreen Windows Terminal window running term-saver.
+# - "wslg": use the GTK4/VTE window via WSLg.
+# - "terminal": run directly inside the current terminal (manual `show` only).
+wsl_backend = "auto"

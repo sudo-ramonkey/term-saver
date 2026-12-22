@@ -11,10 +11,19 @@ STATE_FILE="$STATE_DIR/install-state"
 LAUNCHER_LINK="$HOME/.local/bin/term-saver"
 LAUNCHER_TARGET="$PROJECT_DIR/bin/term-saver"
 
-systemctl --user disable --now term-saver.service 2>/dev/null || true
+is_wsl() {
+  [[ -n "${WSL_DISTRO_NAME:-}" || -n "${WSL_INTEROP:-}" ]] && return 0
+  grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null
+}
+
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user disable --now term-saver.service 2>/dev/null || true
+fi
 rm -f -- "$UNIT_FILE"
-# A failed reload must not prevent restoring the user's idle-delay below.
-systemctl --user daemon-reload 2>/dev/null || true
+if command -v systemctl >/dev/null 2>&1; then
+  # A failed reload must not prevent restoring the user's idle-delay below.
+  systemctl --user daemon-reload 2>/dev/null || true
+fi
 
 if [[ -L "$LAUNCHER_LINK" ]]; then
   link_dest="$(readlink -f -- "$LAUNCHER_LINK" 2>/dev/null || true)"
@@ -25,6 +34,11 @@ if [[ -L "$LAUNCHER_LINK" ]]; then
   else
     echo "Leaving $LAUNCHER_LINK (points to ${link_dest:-unknown})"
   fi
+fi
+
+if is_wsl; then
+  echo "term-saver uninstalled (WSL mode)."
+  exit 0
 fi
 
 restore_delay="uint32 300"

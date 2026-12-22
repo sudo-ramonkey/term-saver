@@ -34,6 +34,7 @@ class Config:
     animations: list[str] = field(default_factory=list)
     exclude_animations: list[str] = field(default_factory=list)
     animation_seconds: float = 45.0
+    wsl_backend: str = "auto"
 
 
 _FIELDS = frozenset(Config.__dataclass_fields__)
@@ -119,6 +120,13 @@ def _validate(key: str, value: object) -> object:
                 f"and {int(MAX_SECONDS)} seconds (got {value!r})"
             )
         return float(value)
+    if key == "wsl_backend":
+        if not isinstance(value, str):
+            raise ConfigError(f"config: wsl_backend must be one of auto, wt, wslg, terminal (got {value!r})")
+        choice = value.strip().lower()
+        if choice not in ("auto", "wt", "wslg", "terminal"):
+            raise ConfigError(f"config: wsl_backend must be one of auto, wt, wslg, terminal (got {value!r})")
+        return choice
     raise ConfigError(f"config: unknown key {key!r}")
 
 

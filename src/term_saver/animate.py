@@ -191,13 +191,38 @@ class PtyWriter:
         return n == len(view)
 
 
+def _scale_rgb(color: int, factor: float) -> int:
+    """Scale packed 0xRRGGBB brightness by factor (0.0..1.0)."""
+    r = int(((color >> 16) & 255) * factor + 0.5)
+    g = int(((color >> 8) & 255) * factor + 0.5)
+    b = int((color & 255) * factor + 0.5)
+    return (
+        (0 if r < 0 else 255 if r > 255 else r) << 16
+        | (0 if g < 0 else 255 if g > 255 else g) << 8
+        | (0 if b < 0 else 255 if b > 255 else b)
+    )
+
+
+def _clamp_dim(dim: float) -> float:
+    try:
+        value = float(dim)
+    except (TypeError, ValueError):
+        return 0.0
+    if value < 0.0:
+        return 0.0
+    if value > 1.0:
+        return 1.0
+    return value
+
+
 class AnsiRenderer:
     """Emits only the cells that changed since the previous frame."""
 
-    def __init__(self, writer: PtyWriter, cols: int, rows: int) -> None:
+    def __init__(self, writer: PtyWriter, cols: int, rows: int, dim: float = 0.0) -> None:
         self.writer = writer
         self.cols = cols
         self.rows = rows
+        self.dim_factor = 1.0 - _clamp_dim(dim)
         n = cols * rows
         self.prev_chars = [" "] * n
         self.prev_fg = [0xFFFFFF] * n
@@ -224,6 +249,8 @@ class AnsiRenderer:
         pchars, pfgs, pbgs = self.prev_chars, self.prev_fg, self.prev_bg
         cur_fg = self.cur_fg
         cur_bg = self.cur_bg
+        dim_factor = self.dim_factor
+        apply_dim = dim_factor < 1.0
         parts: list[str] = []
         append = parts.append
 
@@ -256,17 +283,23 @@ class AnsiRenderer:
                                     append("\x1b[49m")
                                     cur_bg = -1
                             else:
-                                if bg != cur_bg:
-                                    append(f"\x1b[48;2;{(bg >> 16) & 255};{(bg >> 8) & 255};{bg & 255}m")
-                                    cur_bg = bg
+                                out_bg = _scale_rgb(bg, dim_factor) if apply_dim else bg
+                                if out_bg != cur_bg:
+                                    append(
+                                        f"\x1b[48;2;{(out_bg >> 16) & 255};{(out_bg >> 8) & 255};{out_bg & 255}m"
+                                    )
+                                    cur_bg = out_bg
                             append(" ")
                         else:
-                            target_bg = bg if bg != 0 else -1
-                            if fg != cur_fg or target_bg != cur_bg:
+                            out_fg = _scale_rgb(fg, dim_factor) if apply_dim else fg
+                            target_bg = -1 if bg == 0 else (_scale_rgb(bg, dim_factor) if apply_dim else bg)
+                            if out_fg != cur_fg or target_bg != cur_bg:
                                 params = []
-                                if fg != cur_fg:
-                                    params.append(f"38;2;{(fg >> 16) & 255};{(fg >> 8) & 255};{fg & 255}")
-                                    cur_fg = fg
+                                if out_fg != cur_fg:
+                                    params.append(
+                                        f"38;2;{(out_fg >> 16) & 255};{(out_fg >> 8) & 255};{out_fg & 255}"
+                                    )
+                                    cur_fg = out_fg
                                 if target_bg != cur_bg:
                                     if target_bg == -1:
                                         params.append("49")
@@ -321,6 +354,7 @@ def _run(
     exclude_animations: tuple[str, ...] | list[str],
     animation_seconds: float,
     frame_rate: int,
+    dim: float = 0.0,
 ) -> int:
     animation = (animation or "random").strip() or "random"
     if animation != "random" and animation not in REGISTRY:
@@ -356,9 +390,10 @@ def _run(
 
     cols, rows = terminal_size()
     cols, rows = max(1, int(cols)), max(1, int(rows))
+    dim = _clamp_dim(dim)
     if not writer.write(START_SEQUENCE):
         return 0
-    renderer = AnsiRenderer(writer, cols, rows)
+    renderer = AnsiRenderer(writer, cols, rows, dim=dim)
 
     rng = random.Random()
     current_name = fixed if fixed is not None else rng.choice(pool)
@@ -378,7 +413,7 @@ def _run(
                 new_cols, new_rows = max(1, int(new_cols)), max(1, int(new_rows))
                 if (new_cols, new_rows) != (cols, rows):
                     cols, rows = new_cols, new_rows
-                    renderer = AnsiRenderer(writer, cols, rows)
+                    renderer = AnsiRenderer(writer, cols, rows, dim=dim)
                     if not renderer.clear():
                         break
                     anim = create(current_name)
@@ -398,7 +433,7 @@ def _run(
                 current_name = _pick_next(pool, current_name, rng)
                 anim = create(current_name)
                 anim.init(cols, rows, random.Random(rng.getrandbits(64)))
-                renderer = AnsiRenderer(writer, cols, rows)
+                renderer = AnsiRenderer(writer, cols, rows, dim=dim)
                 if not renderer.clear():
                     break
                 elapsed = 0.0
@@ -445,6 +480,7 @@ def run_animate(
     exclude_animations: tuple[str, ...] | list[str] = (),
     animation_seconds: float = 45.0,
     frame_rate: int = 30,
+    dim: float = 0.0,
 ) -> int:
     try:
         return _run(
@@ -453,6 +489,7 @@ def run_animate(
             exclude_animations=exclude_animations,
             animation_seconds=animation_seconds,
             frame_rate=frame_rate,
+            dim=dim,
         )
     except (BrokenPipeError, KeyboardInterrupt):
         return 0

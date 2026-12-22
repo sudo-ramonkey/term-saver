@@ -34,6 +34,7 @@ from . import APP_ID, log  # noqa: E402
 from .animations import REGISTRY, resolve_pool  # noqa: E402
 from .config import Config  # noqa: E402
 from .runtime import open_lock, runtime_dir  # noqa: E402
+from .wsl import is_wsl  # noqa: E402
 
 BIN_PATH = Path(__file__).resolve().parent.parent.parent / "bin" / "term-saver"
 
@@ -196,6 +197,16 @@ class SaverWindow:
         window.add_controller(click_controller)
         self._click_controller = click_controller
 
+        self._mapped_at = 0.0
+        self._last_motion: tuple[float, float] | None = None
+        self._motion_controller = None
+        if ui.use_motion_dismiss:
+            motion_controller = Gtk.EventControllerMotion()
+            motion_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            motion_controller.connect("motion", self._on_motion)
+            window.add_controller(motion_controller)
+            self._motion_controller = motion_controller
+
         vte.connect("child-exited", self._on_child_exited)
 
     # ------------------------------------------------------------------ drawing
@@ -210,6 +221,8 @@ class SaverWindow:
     def _on_map(self, _widget) -> None:
         if self.ui.exiting or self.spawned:
             return
+        self._mapped_at = time.monotonic()
+        self._last_motion = None
         log(f"{self.label}: mapped; waiting for allocation before spawning animate child")
         GLib.timeout_add(30, self._try_spawn)
 
@@ -301,6 +314,21 @@ class SaverWindow:
     def _on_click_pressed(self, gesture: Gtk.GestureClick, _n_press: int, _x: float, _y: float) -> None:
         self.ui.dismiss(f"mouse button {gesture.get_current_button()} pressed")
 
+    def _on_motion(self, _controller, x: float, y: float) -> None:
+        if self.ui.exiting:
+            return
+        now = time.monotonic()
+        if self._mapped_at == 0.0 or now - self._mapped_at < 0.35:
+            self._last_motion = (x, y)
+            return
+        if self._last_motion is None:
+            self._last_motion = (x, y)
+            return
+        dx = x - self._last_motion[0]
+        dy = y - self._last_motion[1]
+        if dx * dx + dy * dy > 16.0:
+            self.ui.dismiss("pointer motion")
+
     def detach_pty(self) -> None:
         """Close the pty master early so the child sees EIO/SIGHUP immediately.
 
@@ -390,6 +418,7 @@ class SaverUI:
         self._ui_bus_retry_at = 0.0
         self._ui_bus_error_log = 0.0
         self._prev_ui_idle_ms: int | None = None
+        self.use_motion_dismiss = is_wsl()
 
     # ------------------------------------------------------------------ entry
     def animate_argv(self) -> list[str]:
@@ -489,7 +518,8 @@ class SaverUI:
         else:
             log("pixel_shift is disabled; terminal fills the monitor at offset (0,0)")
         self.map_log_timer_id = GLib.timeout_add(1000, self._on_map_log_timeout)
-        self.idle_timer_id = GLib.timeout_add(UI_IDLE_POLL_MS, self._on_ui_idle_tick)
+        if not self.use_motion_dismiss:
+            self.idle_timer_id = GLib.timeout_add(UI_IDLE_POLL_MS, self._on_ui_idle_tick)
 
     # ------------------------------------------------------------------ UI timers
     def _on_duration_timeout(self) -> bool:
