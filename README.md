@@ -18,15 +18,15 @@ Run `term-saver --list-animations` for the current list. The 12 bundled animatio
 
 | Name | Description |
 | --- | --- |
-| `snake` | Classic arcade Snake in a centred neon frame: bright solid-cell gradient snake, pulsing food, SCORE/HI header and sparkle bursts |
-| `pipes` | 3D pipes grow, branch and join across the screen with glowing teal highlights, then fade and rebuild |
-| `sort` | Sorting visualizer: rainbow bars cycle through quicksort, mergesort, heapsort and seven more algorithms with live counters, pointer rail and a swept rainbow finish |
-| `sort-race` | 2x2 race of quicksort, mergesort, heapsort and insertion sort on the same shuffle with equal ops per tick, live counters and 1st-4th finish badges |
+| `doom` | 3D Doom-style terminal raycaster: UAC techbase corridors, floating demons, plasma fire and dynamic lighting |
+| `maze` | Windows 95 style 3D Maze raycaster: textured brick/stone corridors, glowing trophy goal and live minimap |
+| `snake` | Classic arcade Snake in a centred neon frame: square-cell gradient snake, pulsing fruit, golden bonus stars, SCORE/HI header and sparkle bursts |
+| `sort` | Sorting visualizer: rainbow bars cycle through 17 algorithms including quicksort, timsort, bitonic, comb, cycle, gnome and bogosort with live counters and pointer rail |
+| `sort-race` | 2x2 sorting race across rotating matchups of 17 algorithms (including Bogo Sort!) with pointer rails, live progress bars, victory sweeps and podium badges |
 | `ripple` | Single ripple spreading from the centre of a dark pool, rendered in glowing ASCII |
 | `donut` | Spinning 3D torus with rainbow surface shading and specular highlights |
-| `plasma` | Full-screen truecolour plasma of intersecting sine waves with a cycling rainbow palette |
-| `fire` | Roaring Doom-style fire flickering up from the bottom of the screen in red, orange and gold |
-| `life` | Colour-cycling Conway's Game of Life with bright newborns and fading afterglow |
+| `plasma` | Fluid truecolour aurora plasma of orbiting interference waves rendered in glowing ASCII |
+| `fire` | Organic roaring fire with smooth rising tongues of flame and drifting glowing embers |
 | `starfield` | 3D warp starfield: streaking stars rush past a vanishing point in blue-white light |
 | `matrix` | Digital rain: cascades of glowing green glyphs with bright white-hot heads |
 | `fireworks` | Rockets arc up from the bottom and burst into glittering truecolour fireworks |
@@ -34,10 +34,9 @@ Run `term-saver --list-animations` for the current list. The 12 bundled animatio
 Every animation is written in pure Python (standard library only), adapts to
 the terminal size, and draws only glyphs and truecolour foregrounds on pure
 black. There are three background-fill exceptions for seamless solid shapes:
-`snake` draws its body and head as full-cell truecolour background blocks (its
-tapered tail stays foreground-only), and `sort` / `sort-race` draw their bars
-as full-cell background blocks with half-block tips; no other animation paints
-background fills.
+`snake` draws its square-cell body and head as full-cell truecolour background
+blocks, and `sort` / `sort-race` draw their bars as full-cell background blocks
+with half-block tips; no other animation paints background fills.
 
 ## Requirements
 

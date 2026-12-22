@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 
 from .base import BLACK, Grid, hsv, lerp_color, rgb, scale_color
 
@@ -19,6 +20,7 @@ TITLE_B = rgb(150, 255, 212)
 PHASE_SHUFFLE = rgb(255, 198, 86)
 PHASE_SORT = rgb(124, 240, 184)
 PHASE_DONE = rgb(255, 232, 120)
+PHASE_DNF = rgb(255, 104, 96)
 TRACK_DIM = rgb(34, 62, 82)
 TRACK_FILL = rgb(84, 226, 196)
 DIVIDER_DIM = rgb(20, 54, 78)
@@ -32,19 +34,35 @@ HL_MIN_HOLD = 0.10
 _NO = object()
 
 ALGORITHMS = (
-    ("quick", "QUICKSORT", "O(n log n) avg", 19.0),
-    ("merge", "MERGESORT", "O(n log n)", 19.0),
-    ("heap", "HEAPSORT", "O(n log n)", 20.0),
-    ("shell", "SHELL SORT", "O(n^1.3) est", 22.0),
-    ("insertion", "INSERTION SORT", "O(n^2)", 27.0),
-    ("bubble", "BUBBLE SORT", "O(n^2)", 30.0),
-    ("selection", "SELECTION SORT", "O(n^2)", 27.0),
-    ("cocktail", "COCKTAIL SHAKER", "O(n^2)", 30.0),
-    ("pancake", "PANCAKE SORT", "O(n^2)", 28.0),
-    ("radix", "RADIX LSD", "O(nk)", 18.0),
+    ("quick", "QUICKSORT", "O(n log n) avg", 18.0),
+    ("tim", "TIMSORT", "O(n log n)", 18.0),
+    ("bitonic", "BITONIC SORT", "O(n log^2 n)", 19.0),
+    ("merge", "MERGESORT", "O(n log n)", 18.0),
+    ("heap", "HEAPSORT", "O(n log n)", 19.0),
+    ("radix", "RADIX LSD", "O(nk)", 17.0),
+    ("shell", "SHELL SORT", "O(n^1.3) est", 20.0),
+    ("comb", "COMB SORT", "O(n^2/2^p)", 20.0),
+    ("cycle", "CYCLE SORT", "O(n^2) min-wr", 22.0),
+    ("bogo", "BOGO SORT", "O((n+1)!)", 14.0),
+    ("insertion", "INSERTION SORT", "O(n^2)", 24.0),
+    ("gnome", "GNOME SORT", "O(n^2)", 24.0),
+    ("oddeven", "ODD-EVEN SORT", "O(n^2)", 25.0),
+    ("cocktail", "COCKTAIL SHAKER", "O(n^2)", 25.0),
+    ("pancake", "PANCAKE SORT", "O(n^2)", 24.0),
+    ("selection", "SELECTION SORT", "O(n^2)", 24.0),
+    ("bubble", "BUBBLE SORT", "O(n^2)", 26.0),
 )
 ALGO_BY_KEY = {algo[0]: algo for algo in ALGORITHMS}
-RACE_KEYS = ("quick", "merge", "heap", "insertion")
+
+# Curated 4-lane matchups rotated across rounds in sort-race (covers all 17 algorithms)
+RACE_ROUNDS: tuple[tuple[str, str, str, str], ...] = (
+    ("quick", "merge", "heap", "bogo"),
+    ("tim", "radix", "bitonic", "shell"),
+    ("comb", "cycle", "gnome", "insertion"),
+    ("cocktail", "oddeven", "pancake", "selection"),
+    ("quick", "bitonic", "bubble", "bogo"),
+)
+RACE_KEYS = RACE_ROUNDS[0]
 
 
 def rainbow_table(n: int) -> list[int]:
@@ -72,11 +90,12 @@ def make_shuffle(n: int, rng) -> tuple[list[tuple[int, int]], list[int]]:
 class OpRecorder:
     """Runs a sorting algorithm on a working array while recording primitive ops."""
 
-    __slots__ = ("a", "ops")
+    __slots__ = ("a", "ops", "rng")
 
-    def __init__(self, values) -> None:
+    def __init__(self, values, rng=None) -> None:
         self.a = list(values)
         self.ops: list[tuple] = []
+        self.rng = rng if rng is not None else random.Random(sum((i + 1) * (v + 3) for i, v in enumerate(values)))
 
     def compare(self, i: int, j: int) -> int:
         self.ops.append(("c", i, j))
@@ -180,6 +199,111 @@ def _gen_merge(rec: OpRecorder) -> None:
         width *= 2
 
 
+def _gen_tim(rec: OpRecorder) -> None:
+    a = rec.a
+    n = len(a)
+    if n == 0:
+        return
+    if n == 1:
+        rec.mark(0)
+        return
+    run = max(4, min(10, n // 5 if n >= 20 else 4))
+    # Phase 1: insertion-sort each local run
+    for start in range(0, n, run):
+        end = min(start + run, n)
+        for i in range(start + 1, end):
+            j = i
+            while j > start:
+                rec.compare(j, j - 1)
+                if a[j] < a[j - 1]:
+                    rec.swap(j, j - 1)
+                    j -= 1
+                else:
+                    break
+    # Phase 2: bottom-up merge of sorted runs
+    size = run
+    if size >= n:
+        for i in range(n):
+            rec.mark(i)
+        return
+    while size < n:
+        last_pass = size * 2 >= n
+        src = list(a)
+        for left in range(0, n, 2 * size):
+            mid = min(left + size, n)
+            right = min(left + 2 * size, n)
+            if mid >= right:
+                if last_pass:
+                    for k in range(left, right):
+                        rec.mark(k)
+                continue
+            i, j, k = left, mid, left
+            while i < mid and j < right:
+                rec.compare(i, j)
+                if src[i] <= src[j]:
+                    val = src[i]
+                    i += 1
+                else:
+                    val = src[j]
+                    j += 1
+                rec.write(k, val)
+                if last_pass:
+                    rec.mark(k)
+                k += 1
+            while i < mid:
+                rec.write(k, src[i])
+                i += 1
+                if last_pass:
+                    rec.mark(k)
+                k += 1
+            while j < right:
+                rec.write(k, src[j])
+                j += 1
+                if last_pass:
+                    rec.mark(k)
+                k += 1
+        size *= 2
+
+
+def _gen_bitonic(rec: OpRecorder) -> None:
+    """Arbitrary-n bitonic sorting network (works cleanly on any array length)."""
+    a = rec.a
+    n = len(a)
+    if n <= 1:
+        if n == 1:
+            rec.mark(0)
+        return
+
+    def greatest_pow2_lt(m: int) -> int:
+        k = 1
+        while k < m:
+            k <<= 1
+        return k >> 1
+
+    def bitonic_merge(lo: int, cnt: int, asc: bool) -> None:
+        if cnt <= 1:
+            return
+        m = greatest_pow2_lt(cnt)
+        for i in range(lo, lo + cnt - m):
+            rec.compare(i, i + m)
+            if (a[i] > a[i + m]) == asc:
+                rec.swap(i, i + m)
+        bitonic_merge(lo, m, asc)
+        bitonic_merge(lo + m, cnt - m, asc)
+
+    def bitonic_sort(lo: int, cnt: int, asc: bool) -> None:
+        if cnt <= 1:
+            return
+        m = cnt // 2
+        bitonic_sort(lo, m, not asc)
+        bitonic_sort(lo + m, cnt - m, asc)
+        bitonic_merge(lo, cnt, asc)
+
+    bitonic_sort(0, n, True)
+    for i in range(n):
+        rec.mark(i)
+
+
 def _gen_heap(rec: OpRecorder) -> None:
     a = rec.a
     n = len(a)
@@ -229,6 +353,61 @@ def _gen_shell(rec: OpRecorder) -> None:
         rec.mark(i)
 
 
+def _gen_comb(rec: OpRecorder) -> None:
+    a = rec.a
+    n = len(a)
+    gap = n
+    shrink = 1.3
+    sorted_flag = False
+    while not sorted_flag:
+        gap = int(gap / shrink)
+        if gap <= 1:
+            gap = 1
+            sorted_flag = True
+        for i in range(n - gap):
+            rec.compare(i, i + gap)
+            if a[i] > a[i + gap]:
+                rec.swap(i, i + gap)
+                sorted_flag = False
+    for i in range(n):
+        rec.mark(i)
+
+
+def _gen_cycle(rec: OpRecorder) -> None:
+    a = rec.a
+    n = len(a)
+    if n == 0:
+        return
+    for cycle_start in range(n - 1):
+        item = a[cycle_start]
+        rec.pivot(cycle_start)
+        pos = cycle_start
+        for i in range(cycle_start + 1, n):
+            rec.compare(i, cycle_start)
+            if a[i] < item:
+                pos += 1
+        if pos == cycle_start:
+            rec.mark(cycle_start)
+            continue
+        while pos < n and a[pos] == item:
+            pos += 1
+        if pos != cycle_start:
+            item, _ = a[pos], rec.write(pos, item)
+            rec.mark(pos)
+        while pos != cycle_start:
+            pos = cycle_start
+            for i in range(cycle_start + 1, n):
+                rec.read(i)
+                if a[i] < item:
+                    pos += 1
+            while pos < n and a[pos] == item:
+                pos += 1
+            item, _ = a[pos], rec.write(pos, item)
+            rec.mark(pos)
+    rec.pivot(-1)
+    rec.mark(n - 1)
+
+
 def _gen_insertion(rec: OpRecorder) -> None:
     a = rec.a
     n = len(a)
@@ -241,6 +420,44 @@ def _gen_insertion(rec: OpRecorder) -> None:
                 j -= 1
             else:
                 break
+    for i in range(n):
+        rec.mark(i)
+
+
+def _gen_gnome(rec: OpRecorder) -> None:
+    a = rec.a
+    n = len(a)
+    pos = 0
+    while pos < n:
+        if pos == 0:
+            pos += 1
+        else:
+            rec.compare(pos, pos - 1)
+            if a[pos] >= a[pos - 1]:
+                pos += 1
+            else:
+                rec.swap(pos, pos - 1)
+                pos -= 1
+    for i in range(n):
+        rec.mark(i)
+
+
+def _gen_oddeven(rec: OpRecorder) -> None:
+    a = rec.a
+    n = len(a)
+    is_sorted = False
+    while not is_sorted:
+        is_sorted = True
+        for i in range(1, n - 1, 2):
+            rec.compare(i, i + 1)
+            if a[i] > a[i + 1]:
+                rec.swap(i, i + 1)
+                is_sorted = False
+        for i in range(0, n - 1, 2):
+            rec.compare(i, i + 1)
+            if a[i] > a[i + 1]:
+                rec.swap(i, i + 1)
+                is_sorted = False
     for i in range(n):
         rec.mark(i)
 
@@ -375,28 +592,74 @@ def _gen_radix(rec: OpRecorder) -> None:
         rec.mark(i)
 
 
+def _gen_bogo(rec: OpRecorder) -> None:
+    """Authentic bogosort: check if sorted; if not, frantically shuffle everything.
+
+    Capped to a bounded number of chaotic attempts on large arrays so it never
+    waits for the heat death of the universe.
+    """
+    a = rec.a
+    n = len(a)
+    if n <= 1:
+        if n == 1:
+            rec.mark(0)
+        return
+    rng = rec.rng
+    max_attempts = 160 if n <= 5 else max(14, min(32, 900 // max(1, n)))
+    for _ in range(max_attempts):
+        ok = True
+        for i in range(n - 1):
+            rec.compare(i, i + 1)
+            if a[i] > a[i + 1]:
+                ok = False
+                break
+        if ok:
+            for i in range(n):
+                rec.mark(i)
+            return
+        # Panic Fisher-Yates scramble!
+        for i in range(n - 1, 0, -1):
+            j = rng.randrange(i + 1)
+            if i != j:
+                rec.swap(i, j)
+
+
 _GENERATORS = {
     "quick": _gen_quick,
+    "tim": _gen_tim,
+    "bitonic": _gen_bitonic,
     "merge": _gen_merge,
     "heap": _gen_heap,
+    "radix": _gen_radix,
     "shell": _gen_shell,
+    "comb": _gen_comb,
+    "cycle": _gen_cycle,
+    "bogo": _gen_bogo,
     "insertion": _gen_insertion,
-    "bubble": _gen_bubble,
-    "selection": _gen_selection,
+    "gnome": _gen_gnome,
+    "oddeven": _gen_oddeven,
     "cocktail": _gen_cocktail,
     "pancake": _gen_pancake,
-    "radix": _gen_radix,
+    "selection": _gen_selection,
+    "bubble": _gen_bubble,
 }
 
 
-def build_ops(key: str, values) -> list[tuple]:
-    rec = OpRecorder(values)
+def build_ops(key: str, values, rng=None) -> list[tuple]:
+    rec = OpRecorder(values, rng=rng)
     _GENERATORS[key](rec)
     return rec.ops
 
 
 def primitive_count(ops: list[tuple]) -> int:
     return sum(1 for op in ops if op[0] in PRIMITIVES)
+
+
+def is_sorted(arr: list[int]) -> bool:
+    for i in range(len(arr) - 1):
+        if arr[i] > arr[i + 1]:
+            return False
+    return True
 
 
 class SortLane:
@@ -406,11 +669,11 @@ class SortLane:
         "key", "name", "complexity", "target", "n", "rainbow", "arr", "ops",
         "prim_count", "pc", "comparisons", "swaps", "writes", "steps",
         "confirmed", "hl_cmp", "hl_swap", "hl_pivot", "win_cmp", "win_swap",
-        "win_pivot", "hl_commit_t", "finished", "finish_place", "finished_at",
-        "total_ops",
+        "win_pivot", "hl_commit_t", "finished", "gave_up", "finish_place",
+        "finished_at", "total_ops",
     )
 
-    def __init__(self, key: str, values, rainbow: list[int]) -> None:
+    def __init__(self, key: str, values, rainbow: list[int], rng=None) -> None:
         meta = ALGO_BY_KEY[key]
         self.key = key
         self.name = meta[1]
@@ -419,7 +682,7 @@ class SortLane:
         self.n = len(values)
         self.rainbow = rainbow
         self.arr = list(values)
-        self.ops = build_ops(key, values)
+        self.ops = build_ops(key, values, rng=rng)
         self.total_ops = len(self.ops)
         self.prim_count = primitive_count(self.ops)
         self.pc = 0
@@ -436,6 +699,7 @@ class SortLane:
         self.win_pivot = _NO
         self.hl_commit_t = -1.0
         self.finished = False
+        self.gave_up = False
         self.finish_place = 0
         self.finished_at = 0.0
 
@@ -454,6 +718,7 @@ class SortLane:
         self._commit(now)
         if self.pc >= len(ops):
             self.finished = True
+            self.gave_up = not is_sorted(self.arr)
 
     def _commit(self, now: float) -> None:
         if now - self.hl_commit_t < HL_MIN_HOLD:

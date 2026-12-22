@@ -10,6 +10,7 @@ from .sorting import (
     COMPARE_WHITE,
     HL_MIN_HOLD,
     LABEL_DIM,
+    PHASE_DNF,
     PHASE_DONE,
     PHASE_SHUFFLE,
     PHASE_SORT,
@@ -38,8 +39,8 @@ SWEEP_HALF_WIDTH = 7.0
 class SortAnimation(Animation):
     name = "sort"
     description = (
-        "Sorting visualizer: rainbow bars cycle through quicksort, mergesort, heapsort and "
-        "seven more algorithms with live counters, an active-pointer rail and a swept rainbow finish"
+        "Sorting visualizer: rainbow bars cycle through 17 algorithms including quicksort, "
+        "timsort, bitonic, comb, cycle, gnome and bogosort with live counters and pointer rail"
     )
 
     # ------------------------------------------------------------------ setup
@@ -104,7 +105,7 @@ class SortAnimation(Animation):
         self.shuffle_hl: tuple[int, ...] | None = None
         self.shuffle_win: tuple[int, ...] | None = None
         self.shuffle_hl_t = -1.0
-        self.lane = SortLane(self.algo_key, shuffled, self.rainbow)
+        self.lane = SortLane(self.algo_key, shuffled, self.rainbow, rng=self.rng)
         self.phase = "shuffle"
         self.phase_t = 0.0
         self.op_acc = 0.0
@@ -170,7 +171,15 @@ class SortAnimation(Animation):
                     lane.apply_budget(0, self.phase_t)
                     lane.finished = True
             if lane.finished:
-                self._begin_sweep()
+                if lane.gave_up:
+                    self.lane.clear_highlights()
+                    self.phase = "dnf"
+                    self.phase_t = 0.0
+                else:
+                    self._begin_sweep()
+        elif self.phase == "dnf":
+            if self.phase_t >= 2.0:
+                self._load_algorithm((self.algo_index + 1) % len(ALGORITHMS))
         elif self.phase == "sweep":
             if self.phase_t >= SWEEP_TIME:
                 self.phase = "hold"
@@ -186,6 +195,8 @@ class SortAnimation(Animation):
             return "SHUFFLE", PHASE_SHUFFLE
         if self.phase == "sort":
             return "SORTING", PHASE_SORT
+        if self.phase == "dnf":
+            return "GAVE UP (n!)", PHASE_DNF
         return "SORTED!", PHASE_DONE
 
     def _draw(self) -> None:
@@ -316,19 +327,22 @@ class SortAnimation(Animation):
             progress = 0.0
         elif self.phase == "sort":
             progress = self.lane.pc / max(1, self.lane.total_ops)
+        elif self.phase == "dnf":
+            progress = 1.0
         else:
             progress = 1.0
         progress = max(0.0, min(1.0, progress))
 
         legend = [
-            (COMPARE_WHITE, "■cmp"),
-            (SWAP_AMBER, "■swap"),
-            (PIVOT_MAGENTA, "■piv"),
-            (SORTED_GREEN, "■sorted"),
+            (COMPARE_WHITE, "▪ cmp"),
+            (SWAP_AMBER, "▪ swap"),
+            (PIVOT_MAGENTA, "▪ piv"),
+            (SORTED_GREEN, "▪ sorted"),
         ]
-        legend_len = sum(len(text) for _, text in legend) + len(legend) - 1
+        legend_len = sum(len(text) for _, text in legend) + (len(legend) - 1) * 2
         show_legend = span >= legend_len + 16
         pwidth = span - legend_len - 2 if show_legend else span
+        fill_col = PHASE_DNF if self.phase == "dnf" else TRACK_FILL
         if pwidth > 0:
             filled = int(round(progress * pwidth))
             for k in range(pwidth):
@@ -336,7 +350,7 @@ class SortAnimation(Animation):
                 if x >= self.cols:
                     break
                 if k < filled:
-                    g.put(x, y, "━", TRACK_FILL, BLACK)
+                    g.put(x, y, "━", fill_col, BLACK)
                 else:
                     g.put(x, y, "─", TRACK_DIM, BLACK)
         if show_legend:
@@ -345,11 +359,11 @@ class SortAnimation(Animation):
                 for ch in text:
                     if x >= self.cols:
                         break
-                    if ch == "■":
+                    if ch == "▪":
                         g.put(x, y, ch, col, BLACK)
                     else:
                         g.put(x, y, ch, LABEL_DIM, BLACK)
                     x += 1
                 if x >= self.cols:
                     break
-                x += 1
+                x += 2
