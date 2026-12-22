@@ -1,20 +1,36 @@
 # term-saver
 
-A terminal screensaver for GNOME on Wayland, built for OLED panels. After 150
-seconds without user input it covers every monitor with a pure black,
-undecorated fullscreen window running a VTE terminal, where a collection of
-original terminal animations plays continuously in 24-bit colour. It rotates to
-a different random animation every 45 seconds. Any key press, mouse click, or
-pointer motion dismisses it (pointer motion via the idle poll described below),
-and it never locks the session.
+A terminal screensaver for **GNOME on Wayland** and **WSL (Windows 10/11)**,
+built for OLED panels. After 150 seconds without user input it covers the screen
+with a pure black, fullscreen truecolour terminal animation that rotates to a
+different random animation every 45 seconds. Any key press, click, or mouse
+motion dismisses it, and it never locks the session.
 
-GNOME does not support `wlr-layer-shell`, so each monitor gets an ordinary
-fullscreen GTK4 window. It does not need focus to cover the screen, and `Super+L`
-keeps working normally.
+**[View all 12 animation screenshots →](docs/screenshots.md)**
+
+| `doom` | `maze` |
+| :---: | :---: |
+| [![doom](docs/screenshots/doom.png)](docs/screenshots.md#doom) | [![maze](docs/screenshots/maze.png)](docs/screenshots.md#maze) |
+| **`sort-race`** | **`plasma`** |
+| [![sort-race](docs/screenshots/sort-race.png)](docs/screenshots.md#sort-race) | [![plasma](docs/screenshots/plasma.png)](docs/screenshots.md#plasma) |
+
+## Quick Start
+
+```bash
+git clone https://github.com/sudo-ramonkey/term-saver.git
+cd term-saver
+
+# Preview immediately in your current terminal (no GTK/VTE required)
+./bin/term-saver show --terminal --duration 10
+
+# Or install the idle-monitoring daemon (auto-detects GNOME Wayland or WSL)
+./install.sh
+```
 
 ## Animations
 
-Run `term-saver --list-animations` for the current list. The 12 bundled animations:
+Run `term-saver --list-animations` for the current list, or browse the
+**[full screenshots gallery](docs/screenshots.md)**. The 12 bundled animations:
 
 | Name | Description |
 | --- | --- |
@@ -22,7 +38,7 @@ Run `term-saver --list-animations` for the current list. The 12 bundled animatio
 | `maze` | Windows 95 style 3D Maze raycaster: textured brick/stone corridors, glowing trophy goal and live minimap |
 | `snake` | Classic arcade Snake in a centred neon frame: square-cell gradient snake, pulsing fruit, golden bonus stars, SCORE/HI header and sparkle bursts |
 | `sort` | Sorting visualizer: rainbow bars cycle through 17 algorithms including quicksort, timsort, bitonic, comb, cycle, gnome and bogosort with live counters and pointer rail |
-| `sort-race` | 2x2 sorting race across rotating matchups of 17 algorithms (including Bogo Sort!) with pointer rails, live progress bars, victory sweeps and podium badges |
+| `sort-race` | 2×2 sorting race across rotating matchups of 17 algorithms (including Bogo Sort!) with pointer rails, live progress bars, victory sweeps and podium badges |
 | `ripple` | Single ripple spreading from the centre of a dark pool, rendered in glowing ASCII |
 | `donut` | Spinning 3D torus with rainbow surface shading and specular highlights |
 | `plasma` | Fluid truecolour aurora plasma of orbiting interference waves rendered in glowing ASCII |
@@ -40,17 +56,48 @@ with half-block tips; no other animation paints background fills.
 
 ## Requirements
 
-- Linux desktop with GNOME Shell / Mutter (uses `org.gnome.Mutter.IdleMonitor`
-  and `org.gnome.ScreenSaver` on the session bus) and systemd user units
-- Python 3.11+ (`tomllib`) at `/usr/bin/python3`; no third-party Python packages
-- PyGObject with GTK 4, GDK 4, Pango and VTE 3.91 (`gi.require_version("Vte", "3.91")`)
-- A monospace font; the default configuration uses `Iosevka SS15`
+### Common (all platforms)
+
+- Python 3.11+ (`tomllib`); **no third-party Python packages**
+- A truecolour monospace terminal/font (the default config uses `Iosevka SS15`)
+
+### Linux (GNOME on Wayland)
+
+- GNOME Shell / Mutter (`org.gnome.Mutter.IdleMonitor` and `org.gnome.ScreenSaver`) and systemd user units
+- PyGObject with GTK 4, GDK 4, Pango, and VTE 3.91 (`gi.require_version("Vte", "3.91")`)
 - `gsettings` with the `org.gnome.desktop.session` schema
 
+Install dependencies on common distributions:
+
+```bash
+# openSUSE Tumbleweed
+sudo zypper install python3-gobject gtk4 typelib-1_0-Gtk-4_0 typelib-1_0-Vte-3_91
+
+# Fedora
+sudo dnf install python3-gobject gtk4 vte291-gtk4
+
+# Ubuntu / Debian
+sudo apt-get install -y python3-gi gir1.2-gtk-4.0 gir1.2-vte-3.91
+
+# Arch Linux
+sudo pacman -S --noconfirm python-gobject gtk4 vte4
+```
+
 Tested on openSUSE Tumbleweed, GNOME Shell 51.2 on Wayland, GTK 4.24.2, VTE
-0.84, and under Xvfb on a single 2560x1440 monitor (214x46 cells). Multi-monitor
+0.84, and under Xvfb on a single 2560×1440 monitor (214×46 cells). Multi-monitor
 layouts and key-focus handling on a real Wayland session still need live
 verification.
+
+### WSL (Windows 10/11)
+
+- **Zero GTK/VTE dependencies required** for the default Windows Terminal (`wt`)
+  and standalone terminal (`--terminal`) backends
+- WSL interop enabled (default) so the daemon can query Windows idle time via
+  `powershell.exe` (`user32.dll` `GetLastInputInfo`) and detect the Windows lock
+  screen (`LogonUI.exe`)
+- [Windows Terminal](https://aka.ms/terminal) (`wt.exe`) recommended for automatic
+  fullscreen launching when idle
+- Optional: GTK 4 + VTE 3.91 + WSLg if you explicitly want the `wslg` backend
 
 ## Install
 
@@ -58,25 +105,66 @@ verification.
 ./install.sh
 ```
 
-`install.sh` writes `~/.config/systemd/user/term-saver.service` (Type=simple,
-`ExecStart="/usr/bin/python3" "<repo>/bin/term-saver" daemon`, Restart=on-failure,
-RestartSec=3, RestartPreventExitStatus=2, WantedBy=default.target), reloads the
-user manager, and runs `systemctl --user enable --now term-saver.service`. The
-project path is quoted in the unit and `%` is escaped as `%%`. It also links
-`~/.local/bin/term-saver` to `<repo>/bin/term-saver` (without clobbering an
-unrelated file) and runs:
+Ensure `~/.local/bin` is on your `PATH` so you can run `term-saver` from anywhere.
+
+### On GNOME Wayland
+
+`install.sh` writes `~/.config/systemd/user/term-saver.service` (`Type=simple`,
+`ExecStart="/usr/bin/python3" "<repo>/bin/term-saver" daemon`,
+`Restart=on-failure`, `RestartSec=3`, `RestartPreventExitStatus=2`,
+`WantedBy=default.target`), reloads the user manager, and runs
+`systemctl --user enable --now term-saver.service`. The project path is quoted
+and `%` is escaped as `%%`. It also links `~/.local/bin/term-saver` to
+`<repo>/bin/term-saver` (without clobbering an unrelated file) and runs:
 
 ```bash
 gsettings set org.gnome.desktop.session idle-delay 0
 ```
 
-so GNOME no longer blanks or locks the session on its own idle timer. Before
-changing it, the previous `idle-delay` value is saved once to
-`~/.config/term-saver/install-state` (an existing state file is never
-overwritten, so re-running `install.sh` is idempotent).
-`org.gnome.desktop.screensaver lock-enabled` is left untouched, so locking
-manually with `Super+L` still works; the daemon does not show the saver while
+so GNOME no longer blanks or locks the session on its own idle timer. The
+previous `idle-delay` is saved once to `~/.config/term-saver/install-state`
+(never overwritten, so re-running `install.sh` is idempotent).
+`org.gnome.desktop.screensaver lock-enabled` is left untouched, so `Super+L`
+still locks; the daemon does not show the saver while
 `org.gnome.ScreenSaver.GetActive` is true.
+
+### On WSL
+
+`install.sh` automatically detects WSL and:
+
+- Skips all `gsettings` / GNOME calls.
+- Links `~/.local/bin/term-saver` to `<repo>/bin/term-saver`.
+- If systemd user services are active (`systemctl --user show-environment`
+  succeeds), installs and starts `~/.config/systemd/user/term-saver.service`
+  without `graphical-session.target` dependencies and preserves
+  `WSL_DISTRO_NAME` in the unit environment.
+- If systemd is not active in WSL, keeps the `~/.local/bin/term-saver` symlink
+  and prints instructions to either run `term-saver daemon` manually or enable
+  systemd in `/etc/wsl.conf`:
+
+  ```ini
+  [boot]
+  systemd=true
+  ```
+
+  Then run `wsl --shutdown` in PowerShell, reopen your distro, and re-run
+  `./install.sh`.
+
+#### WSL backends
+
+Set `wsl_backend` in `~/.config/term-saver/config.toml` or pass `--backend` to
+`term-saver show`:
+
+| Backend | Behavior |
+| --- | --- |
+| `auto` (default) | Uses `wt` if `wt.exe` and `wsl.exe` are found, else `wslg` if GTK4/VTE + display are available, else `terminal` for interactive `show` |
+| `wt` | Opens a new fullscreen Windows Terminal window running `term-saver show --terminal` |
+| `wslg` | Opens the GTK 4 + VTE fullscreen window via WSLg (uses pointer-motion event controller instead of Mutter D-Bus) |
+| `terminal` | Runs directly inside the current terminal (manual `show` only; not valid for background daemon) |
+
+> **Tip:** In Windows Terminal, pressing any key dismisses `term-saver` and
+> closes the fullscreen window immediately. Moving the mouse or pressing a key
+> on Windows also dismisses it via the Windows idle monitor daemon.
 
 ## Uninstall
 
@@ -84,14 +172,14 @@ manually with `Super+L` still works; the daemon does not show the saver while
 ./uninstall.sh
 ```
 
-Stops, disables, and removes the user unit. A failed `systemctl --user
-daemon-reload` is ignored so the delay restore still runs. It removes
-`~/.local/bin/term-saver` only if it is a symlink pointing at this repo, then
-restores `org.gnome.desktop.session idle-delay` from the saved `uint32 N` value
-in `~/.config/term-saver/install-state` when it is a valid `uint32` in
-0..4294967295, or `uint32 300` otherwise. The state file is deleted only after
-`gsettings set` succeeds; if the restore fails, the state file is kept and the
-script reports the error and exits 1 so re-running it can retry.
+- **All platforms:** stops, disables, and removes the systemd user unit (if
+  available) and removes `~/.local/bin/term-saver` only if it is a symlink
+  pointing at this repo.
+- **GNOME Wayland:** restores `org.gnome.desktop.session idle-delay` from
+  `~/.config/term-saver/install-state` (falling back to `uint32 300`). The state
+  file is deleted only after `gsettings set` succeeds, so a failed restore can
+  be retried by re-running `uninstall.sh`.
+- **WSL:** skips `gsettings` restore.
 
 ## Configuration
 
@@ -102,24 +190,23 @@ set `TERM_SAVER_CONFIG=/path/to/config.toml`. The file is parsed with
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `idle_seconds` | `150` | Seconds of inactivity before the saver appears (1 to 604800) |
-| `frame_rate` | `30` | Animation frame rate, 1-240 |
-| `font_family` | `"Iosevka SS15"` | Terminal font family |
-| `font_size` | `18` | Terminal font size |
-| `dim` | `0.2` | Opacity of the black overlay above the terminal (0.0-1.0) |
-| `pixel_shift` | `true` | Slowly move the terminal inside the monitor; `false` means monitor-sized terminal at offset (0,0) |
+| `frame_rate` | `30` | Animation frame rate, 1–240 |
+| `font_family` | `"Iosevka SS15"` | Terminal font family (GTK/VTE backend) |
+| `font_size` | `18` | Terminal font size (GTK/VTE backend) |
+| `dim` | `0.2` | Black dimming level, 0.0–1.0 (overlay in GTK/VTE; RGB scaling in `--terminal` mode) |
+| `pixel_shift` | `true` | Slowly move the terminal inside the monitor (GTK/VTE backend) |
 | `pixel_shift_seconds` | `60` | Seconds between pixel shifts (0.05 to 604800) |
-| `pixel_shift_margin` | `8` | Extra terminal pixels beyond each monitor edge, 0-4096 (shift within ±(margin-2) px; values ≤2 disable shifting and act as 0) |
+| `pixel_shift_margin` | `8` | Extra terminal pixels beyond each monitor edge, 0–4096 (values ≤2 disable shifting) |
 | `animation` | `"random"` | `"random"` rotates animations; any other name pins that one |
 | `animations` | `[]` | Allowlist of animations for random rotation (empty = all) |
 | `exclude_animations` | `[]` | Animations excluded from random rotation |
 | `animation_seconds` | `45` | Seconds before switching to another random animation (0.05 to 604800; random mode only) |
+| `wsl_backend` | `"auto"` | WSL display backend: `"auto"`, `"wt"`, `"wslg"`, or `"terminal"` |
 
 All numeric values must be finite (`nan`/`inf` are rejected) and
 `pixel_shift_margin` must be an integer from 0 to 4096. Invalid configuration
-is reported with a `term-saver: error: ...` message and exit status 2; the
-systemd unit uses `RestartPreventExitStatus=2` so a bad config does not loop.
-The daemon also exits 2 (no restart loop) when its runtime directory or
-`daemon.lock` is unusable; a lock already held by another daemon exits 0.
+reports `term-saver: error: ...` and exits with status 2; the systemd unit uses
+`RestartPreventExitStatus=2` so a bad config does not loop.
 
 Environment overrides:
 
@@ -130,7 +217,7 @@ Environment overrides:
 
 ```text
 term-saver [daemon]              # default: run the idle-monitoring daemon
-term-saver show [OPTIONS]        # force the UI now, in the foreground
+term-saver show [OPTIONS]        # force the UI now
 term-saver --list-animations     # print animation names and descriptions
 term-saver --help
 term-saver --version
@@ -138,109 +225,74 @@ term-saver --version
 
 `show` options:
 
-- `--animation NAME` run this animation (`random` or a name from
-  `--list-animations`); overrides the config
-- `--frame-rate N` animation frame rate (1-240)
-- `--duration SECONDS` exit after this long (0.05-1000000; testing aid)
+- `--animation NAME` run this animation (`random` or a name from `--list-animations`); overrides config
+- `--frame-rate N` animation frame rate (1–240)
+- `--duration SECONDS` exit after this long (0.05–1000000; testing aid)
+- `--terminal` run directly inside the current terminal (no GTK/VTE required)
+- `--backend {auto,gtk,wt,wslg,terminal}` override the display backend
+
+Examples:
+
+```bash
+term-saver show --duration 6
+term-saver show --terminal --animation doom --duration 10
+term-saver show --animation snake --duration 10
+term-saver show --animation sort-race --duration 10
+TERM_SAVER_IDLE_SECONDS=5 term-saver daemon
+```
 
 A hidden `_animate` mode is the worker VTE runs inside the terminal. On normal
-runs it prints nothing except ANSI escape sequences; invalid arguments to this
-internal command are reported by argparse on the pty, while driver/diagnostic
-errors go to `$XDG_RUNTIME_DIR/term-saver/animate.log`.
+runs it prints nothing except ANSI escape sequences; driver diagnostics go to
+`$XDG_RUNTIME_DIR/term-saver/animate.log`.
 
-## Behavior
+## How it works
+
+### GNOME on Wayland
 
 - **Idle detection:** `daemon` (no GTK imports) polls
   `org.gnome.Mutter.IdleMonitor.GetIdletime` every 0.5 s over D-Bus. Once idle
   reaches `idle_seconds`, it checks `org.gnome.ScreenSaver.GetActive`; if the
-  session is not locked it launches `show`. If idle drops below 1000 ms while the
-  UI is running (any input), the daemon terminates it (SIGTERM, SIGKILL after
-  about 2 s), and re-arms. If the UI exits, it is reaped and re-armed with a
-  cooldown/backoff so crashes cannot cause a respawn loop.
-- **UI lifecycle:** `show` takes an exclusive `flock` on
-  `$XDG_RUNTIME_DIR/term-saver/ui.lock` (falling back to
-  `/run/user/<uid>/term-saver`, then `~/.cache/term-saver`), so only one UI runs
-  at a time; when the lock is busy it exits 0 immediately. The lock file is
-  opened with `O_NOFOLLOW`, checked to be a regular file owned by the user, and
-  any unusable path makes `show` exit 1 with an error. It opens one undecorated
-  fullscreen window per Gdk monitor and starts the `_animate` child in a VTE
-  terminal on each. The daemon is also single-instance through
-  `daemon.lock` in the same runtime directory (a second daemon logs the fact
-  and exits 0).
-- **Dismissal:** any key press or mouse button click on a window dismisses
-  immediately (event controllers in the capture phase). Pointer motion is not
-  instantaneous: the UI polls Mutter idle time every 0.2 s and dismisses when
-  the sampled idle drops by more than 500 ms from a previous sample above
-  1000 ms (so within a poll tick, typically ~0.2-0.4 s after motion). Standalone
-  `show` uses the same poll, so it may not dismiss on motion until it has
-  observed more than 1000 ms of idle since starting. SIGTERM/SIGINT/SIGHUP
-  close the windows, terminate the animate children, and quit; the signal
-  source stays installed so repeated SIGTERMs from the daemon do not interrupt
-  cleanup.
-- **No locking:** the saver never locks the session. `Super+L` is handled by
-  GNOME as usual, and the daemon stays idle while `ScreenSaver.GetActive` is
-  true.
-- **Service environment:** the daemon builds the child environment at launch.
-  If `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, or `DBUS_SESSION_BUS_ADDRESS` are
-  missing it fills them from `systemctl --user show-environment`, then falls
-  back to `/run/user/<uid>`, the user bus socket, and the Wayland socket in the
-  runtime directory.
+  session is not locked it launches `show`. Any input drops idle below 1000 ms,
+  terminating the UI and re-arming with cooldown/backoff.
+- **Fullscreen windows:** GNOME does not support `wlr-layer-shell`, so each
+  monitor gets an undecorated fullscreen GTK 4 window containing a VTE terminal
+  running `_animate`. It does not need focus to cover the screen, and `Super+L`
+  keeps working normally.
+- **Dismissal:** any key press or mouse click dismisses immediately (capture
+  phase event controllers). Pointer motion polls Mutter idle time every 0.2 s
+  and dismisses when idle drops by more than 500 ms from a sample above 1000 ms.
 
-## Animation engine
+### WSL (Windows 10/11)
 
-`_animate` runs directly inside the VTE pty:
-
-- Queries the terminal size with `ioctl(TIOCGWINSZ)` on stdout and handles
-  `SIGWINCH`/periodic size checks by re-initialising the current animation.
-- Keeps the normal screen on pure black: clears once at start, disables
-  autowrap (`CSI ?7l`) and hides the cursor (`CSI ?25l`), and restores both
-  (`CSI ?7h`, `CSI ?25h`, `SGR 0`) on exit. It never prints newlines, so the
-  terminal never scrolls.
-- Each animation exposes `name`, `description`, `init(cols, rows, rng)`,
-  `step(dt)`, and `render() -> Grid`. A `Grid` stores one glyph plus a 24-bit
-  foreground colour per cell on a pure black background.
-- The renderer diffs every frame against the previous grid, emits absolute
-  cursor addressing per run of changed cells, and sets `SGR 38;2;r;g;b` only
-  when colours change. Blank cells are emitted as plain spaces with the default
-  background, so static areas cost nothing.
-- The frame loop is paced with `time.monotonic()` at `frame_rate` (default 30
-  fps) and feeds real elapsed time to each animation. Per-frame delta time is
-  clamped (0.15 s in the driver, 0.08-0.12 s in a few animations), so motion
-  speed is consistent at normal frame rates while very low frame rates (below
-  about 10 fps) slow time-based motion; `frame_rate >= 10` is recommended.
-  Missed frames are dropped rather than burst.
-- Random mode picks an animation, then every `animation_seconds` clears the
-  screen and switches to another allowed animation, never the same one twice in
-  a row. A pinned animation runs until dismissal.
-- All pty output goes through a non-blocking, stop-aware writer. Signal
-  handlers only set a stop flag, so SIGTERM/SIGINT/SIGHUP aborts within about
-  50 ms even when the pty buffer is full and nobody drains it; the restore
-  sequence is a single best-effort non-blocking write (or a bounded 100 ms
-  attempt on normal exit) and never blocks. A closed pty (`EIO`/`EPIPE`) exits
-  quietly. Errors are never printed into the animated terminal.
+- **Idle detection:** `daemon` spawns a persistent `powershell.exe` helper using
+  `user32.dll` `GetLastInputInfo` (32-bit wraparound-safe) and checks for
+  `LogonUI.exe` to detect the Windows lock screen (`Win+L`). It avoids
+  `OpenInputDesktop`, which can fail in background systemd units.
+- **Fullscreen terminal (`wt`):** launches `wt.exe --window new --fullscreen`
+  running `term-saver show --terminal`, tracking the active instance through
+  `ui.lock`. Any Windows input or keypress inside the terminal dismisses and
+  closes it cleanly.
+- **Standalone terminal (`--terminal`):** switches to the alternate screen
+  (`CSI ?1049h`), sets the terminal background to pure black (`OSC 11`), hides
+  the cursor, applies software RGB dimming according to `dim`, disables echo and
+  canonical input, exits on any keypress, and restores terminal state on exit.
+- **WSLg (`wslg`):** reuses the GTK 4 + VTE UI with `/mnt/wslg` socket detection
+  and a `Gtk.EventControllerMotion` dismissal controller instead of Mutter D-Bus
+  polling.
 
 ## OLED burn-in protection
 
-- **Pure black:** the window, VTE background, and cursor are `#000000`, and
-  every animation draws on that black background. Background fills are used
-  only for seamless solid shapes: the `snake` body/head (a few dozen cells) and
-  the `sort` / `sort-race` bar bodies (dense while a sort is running, always
-  moving); everything else is foreground glyphs on pure black. The panel's
-  unlit pixels are truly off.
-- **Dim overlay:** a non-interactive `Gtk.DrawingArea` above the terminal
-  paints black at `dim` alpha (default 0.2), lowering overall light output.
-- **Pixel shift:** `pixel_shift_margin` is 0-4096 (default 8). When shifting is
-  enabled (`pixel_shift = true` and margin > 2), the VTE is sized to monitor +
-  2×`pixel_shift_margin` inside a `Gtk.Fixed` and moved to
-  `-margin + dx, -margin + dy`, where `dx`/`dy` are re-randomized in
-  ±(margin-2) px every `pixel_shift_seconds`. The terminal is larger than the
-  window, so edges stay covered and the pty size never changes. When
-  `pixel_shift = false` or the margin is ≤ 2, the margin is treated as 0: the
-  terminal is exactly monitor-sized, placed at offset (0,0), and no offsets are
-  randomized.
-- **Always moving:** every animation is continuously in motion, with no static
-  bright regions, and rotation replaces the whole scene every 45 seconds by
-  default.
+- **Pure black:** windows, VTE background, cursor, and `--terminal` OSC 11
+  background are all `#000000`. Unlit pixels on OLED panels stay truly off.
+- **Dimming:** GTK/VTE places a non-interactive black overlay at `dim` alpha
+  (default `0.2`) above the terminal. Standalone `--terminal` mode scales RGB
+  foreground/background values by `1 - dim` while leaving pure black cells untouched.
+- **Pixel shift (GTK/VTE):** when `pixel_shift = true` and `pixel_shift_margin > 2`
+  (default `8`), the VTE is oversized by `2×margin` inside a `Gtk.Fixed` and
+  shifted randomly within `±(margin - 2)` px every `pixel_shift_seconds` without
+  changing the PTY size.
+- **Always moving:** every animation stays in continuous motion, and random mode
+  rotates to a new scene every 45 seconds by default.
 
 ## Logs and troubleshooting
 
@@ -248,15 +300,10 @@ errors go to `$XDG_RUNTIME_DIR/term-saver/animate.log`.
   `journalctl --user -u term-saver -f`.
 - Runtime files live in `$XDG_RUNTIME_DIR/term-saver/` (mode 0700; fallback
   `/run/user/<uid>/term-saver`, then `~/.cache/term-saver`): `ui.lock`,
-  `daemon.lock`, and the `_animate` diagnostic log `animate.log` (opened with
-  `O_NOFOLLOW|O_NONBLOCK`, regular file owned by the user, forced 0600,
-  `flock`-serialised rotation at 256 KiB).
-- Quick try-outs:
-
-```bash
-term-saver show --duration 6
-term-saver show --animation snake --duration 10
-term-saver show --animation sort --duration 10
-term-saver show --animation sort-race --duration 10
-TERM_SAVER_IDLE_SECONDS=5 term-saver daemon
-```
+  `daemon.lock`, and `animate.log` (rotated at 256 KiB).
+- Single-instance locks (`ui.lock` and `daemon.lock`) are opened with
+  `O_NOFOLLOW`, verified as regular files owned by the current user, and exit 0
+  if another instance already holds the lock.
+- On WSL, verify interop works with `powershell.exe -NoProfile -Command "echo ok"`
+  and that Windows Terminal is installed (`wt.exe`). If `wt.exe` is unavailable,
+  use `term-saver show --terminal` or install GTK 4 + VTE for the `wslg` backend.
