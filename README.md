@@ -6,11 +6,11 @@ with a pure black, fullscreen truecolour terminal animation that rotates to a
 different random animation every 45 seconds. Any key press, click, or mouse
 motion dismisses it, and it never locks the session.
 
-**[View all 12 animation screenshots →](docs/screenshots.md)**
+**[View all 11 animation screenshots →](docs/screenshots.md)**
 
-| `doom` | `maze` |
+| `donut` | `maze` |
 | :---: | :---: |
-| [![doom](docs/screenshots/doom.png)](docs/screenshots.md#doom) | [![maze](docs/screenshots/maze.png)](docs/screenshots.md#maze) |
+| [![donut](docs/screenshots/donut.png)](docs/screenshots.md#donut) | [![maze](docs/screenshots/maze.png)](docs/screenshots.md#maze) |
 | **`sort-race`** | **`plasma`** |
 | [![sort-race](docs/screenshots/sort-race.png)](docs/screenshots.md#sort-race) | [![plasma](docs/screenshots/plasma.png)](docs/screenshots.md#plasma) |
 
@@ -30,11 +30,10 @@ cd term-saver
 ## Animations
 
 Run `term-saver --list-animations` for the current list, or browse the
-**[full screenshots gallery](docs/screenshots.md)**. The 12 bundled animations:
+**[full screenshots gallery](docs/screenshots.md)**. The 11 bundled animations:
 
 | Name | Description |
 | --- | --- |
-| `doom` | 3D Doom-style terminal raycaster: UAC techbase corridors, floating demons, plasma fire and dynamic lighting |
 | `maze` | Windows 95 style 3D Maze raycaster: textured brick/stone corridors, glowing trophy goal and live minimap |
 | `snake` | Classic arcade Snake in a centred neon frame: square-cell gradient snake, pulsing fruit, golden bonus stars, SCORE/HI header and sparkle bursts |
 | `sort` | Sorting visualizer: rainbow bars cycle through 17 algorithms including quicksort, timsort, bitonic, comb, cycle, gnome and bogosort with live counters and pointer rail |
@@ -235,7 +234,7 @@ Examples:
 
 ```bash
 term-saver show --duration 6
-term-saver show --terminal --animation doom --duration 10
+term-saver show --terminal --animation maze --duration 10
 term-saver show --animation snake --duration 10
 term-saver show --animation sort-race --duration 10
 TERM_SAVER_IDLE_SECONDS=5 term-saver daemon

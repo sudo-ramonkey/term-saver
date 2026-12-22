@@ -2,23 +2,11 @@
 
 [← Back to README](../README.md)
 
-All 12 built-in animations rendered at `128×36` cells in truecolour (`#000000` pure black background) using `Iosevka Fixed SS15`.
+All 11 built-in animations rendered at `128×36` cells in truecolour (`#000000` pure black background) using `Iosevka Fixed SS15`.
 
-Jump to: [doom](#doom) · [maze](#maze) · [snake](#snake) · [sort](#sort) · [sort-race](#sort-race) · [ripple](#ripple) · [donut](#donut) · [plasma](#plasma) · [fire](#fire) · [starfield](#starfield) · [matrix](#matrix) · [fireworks](#fireworks)
+Jump to: [maze](#maze) · [snake](#snake) · [sort](#sort) · [sort-race](#sort-race) · [ripple](#ripple) · [donut](#donut) · [plasma](#plasma) · [fire](#fire) · [starfield](#starfield) · [matrix](#matrix) · [fireworks](#fireworks)
 
 ---
-
-## doom
-
-3D Doom-style terminal raycaster: UAC techbase corridors, floating demons, plasma fire and dynamic lighting.
-
-![doom](screenshots/doom.png)
-
-```bash
-term-saver show --animation doom
-# or directly in your current terminal (no GTK/VTE needed):
-term-saver show --terminal --animation doom
-```
 
 ## maze
 
@@ -28,6 +16,7 @@ Windows 95 style 3D Maze raycaster: textured brick/stone corridors, glowing trop
 
 ```bash
 term-saver show --animation maze
+# or directly in your current terminal (no GTK/VTE needed):
 term-saver show --terminal --animation maze
 ```
 

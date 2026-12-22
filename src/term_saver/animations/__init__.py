@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from .base import BLACK, WHITE, Animation, Grid, hsv, lerp_color, rgb, scale_color
 from .donut import DonutAnimation
-from .doom import DoomAnimation
 from .fire import FireAnimation
 from .fireworks import FireworksAnimation
 from .matrix import MatrixAnimation
@@ -18,7 +17,6 @@ from .starfield import StarfieldAnimation
 
 # Order is also the order used by --list-animations.
 _ANIMATIONS: tuple[type[Animation], ...] = (
-    DoomAnimation,
     MazeAnimation,
     SnakeAnimation,
     SortAnimation,
