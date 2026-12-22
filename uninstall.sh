@@ -8,8 +8,10 @@ UNIT_DIR="$CONFIG_HOME/systemd/user"
 UNIT_FILE="$UNIT_DIR/term-saver.service"
 STATE_DIR="$CONFIG_HOME/term-saver"
 STATE_FILE="$STATE_DIR/install-state"
-LAUNCHER_LINK="$HOME/.local/bin/term-saver"
-LAUNCHER_TARGET="$PROJECT_DIR/bin/term-saver"
+LAUNCHER_PATH="$HOME/.local/bin/term-saver"
+LEGACY_LAUNCHER_TARGET="$PROJECT_DIR/bin/term-saver"
+MANAGED_MARKER="# managed-by: term-saver install.sh"
+PROJECT_MARKER="# project-dir: $PROJECT_DIR"
 
 is_wsl() {
   [[ -n "${WSL_DISTRO_NAME:-}" || -n "${WSL_INTEROP:-}" ]] && return 0
@@ -25,14 +27,21 @@ if command -v systemctl >/dev/null 2>&1; then
   systemctl --user daemon-reload 2>/dev/null || true
 fi
 
-if [[ -L "$LAUNCHER_LINK" ]]; then
-  link_dest="$(readlink -f -- "$LAUNCHER_LINK" 2>/dev/null || true)"
-  target_real="$(readlink -f -- "$LAUNCHER_TARGET" 2>/dev/null || true)"
-  if [[ -n "$link_dest" && -n "$target_real" && "$link_dest" == "$target_real" ]]; then
-    rm -f -- "$LAUNCHER_LINK"
-    echo "Removed launcher $LAUNCHER_LINK"
+if [[ -L "$LAUNCHER_PATH" ]]; then
+  link_dest="$(readlink -m -- "$LAUNCHER_PATH" 2>/dev/null || true)"
+  target_legacy="$(readlink -m -- "$LEGACY_LAUNCHER_TARGET" 2>/dev/null || true)"
+  if [[ -n "$link_dest" && -n "$target_legacy" && "$link_dest" == "$target_legacy" ]]; then
+    rm -f -- "$LAUNCHER_PATH"
+    echo "Removed legacy launcher symlink $LAUNCHER_PATH"
   else
-    echo "Leaving $LAUNCHER_LINK (points to ${link_dest:-unknown})"
+    echo "Leaving $LAUNCHER_PATH (points to ${link_dest:-unknown})"
+  fi
+elif [[ -f "$LAUNCHER_PATH" ]]; then
+  if grep -Fqx -- "$MANAGED_MARKER" "$LAUNCHER_PATH" && grep -Fqx -- "$PROJECT_MARKER" "$LAUNCHER_PATH"; then
+    rm -f -- "$LAUNCHER_PATH"
+    echo "Removed launcher $LAUNCHER_PATH"
+  else
+    echo "Leaving $LAUNCHER_PATH (not managed by this repo)"
   fi
 fi
 

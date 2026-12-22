@@ -17,7 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import log
+from . import PACKAGE_SRC, log, with_package_pythonpath
 from .config import Config
 from .runtime import open_lock, runtime_dir
 
@@ -27,8 +27,6 @@ KILL_GRACE_SECONDS = 2.0
 WT_LAUNCH_TIMEOUT_SECONDS = 8.0
 MIN_LAUNCH_INTERVAL_SECONDS = 0.5
 VALID_BACKENDS = ("auto", "wt", "wslg", "terminal")
-
-BIN_PATH = Path(__file__).resolve().parent.parent.parent / "bin" / "term-saver"
 
 # Uses GetLastInputInfo with unsigned 32-bit wraparound handling and checks for
 # LogonUI.exe instead of OpenInputDesktop (which can return access denied from
@@ -315,7 +313,7 @@ def read_locked_pid(lock_path: Path) -> int | None:
 
 
 def build_wt_command(
-    bin_path: Path = BIN_PATH,
+    src_dir: Path = PACKAGE_SRC,
     *,
     animation: str | None = None,
     frame_rate: int | None = None,
@@ -336,7 +334,18 @@ def build_wt_command(
     target_distro = distro if distro is not None else os.environ.get("WSL_DISTRO_NAME", "")
     if target_distro:
         cmd.extend(["-d", target_distro])
-    cmd.extend(["--", sys.executable or "/usr/bin/python3", str(bin_path), "show", "--terminal"])
+    cmd.extend(
+        [
+            "--",
+            "env",
+            f"PYTHONPATH={src_dir}",
+            sys.executable or "/usr/bin/python3",
+            "-m",
+            "term_saver",
+            "show",
+            "--terminal",
+        ]
+    )
     if animation is not None:
         cmd.extend(["--animation", animation])
     if frame_rate is not None:
@@ -806,8 +815,8 @@ class WslDaemon:
             return
 
         # WSLg direct launch
-        env = _ensure_wslg_env(os.environ.copy())
-        cmd = [sys.executable or "/usr/bin/python3", str(BIN_PATH), "show", "--backend", "wslg"]
+        env = with_package_pythonpath(_ensure_wslg_env(os.environ.copy()))
+        cmd = [sys.executable or "/usr/bin/python3", "-m", "term_saver", "show", "--backend", "wslg"]
         try:
             self.child = subprocess.Popen(
                 cmd,

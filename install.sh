@@ -3,6 +3,7 @@
 set -euo pipefail
 
 PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="$PROJECT_DIR/src"
 USER_NAME="${USER:-$(id -un)}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 UNIT_DIR="$CONFIG_HOME/systemd/user"
@@ -11,27 +12,49 @@ TEMPLATE="$PROJECT_DIR/term-saver.service.in"
 STATE_DIR="$CONFIG_HOME/term-saver"
 STATE_FILE="$STATE_DIR/install-state"
 LOCAL_BIN_DIR="$HOME/.local/bin"
-LAUNCHER_LINK="$LOCAL_BIN_DIR/term-saver"
-LAUNCHER_TARGET="$PROJECT_DIR/bin/term-saver"
+LAUNCHER_PATH="$LOCAL_BIN_DIR/term-saver"
+LEGACY_LAUNCHER_TARGET="$PROJECT_DIR/bin/term-saver"
+MANAGED_MARKER="# managed-by: term-saver install.sh"
 
 is_wsl() {
   [[ -n "${WSL_DISTRO_NAME:-}" || -n "${WSL_INTEROP:-}" ]] && return 0
   grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null
 }
 
-link_launcher() {
+write_managed_launcher() {
+  local quoted_src
+  quoted_src="$(/usr/bin/python3 -c 'import shlex, sys; print(shlex.quote(sys.argv[1]))' "$SRC_DIR")"
+  {
+    printf '%s\n' '#!/usr/bin/env bash'
+    printf '%s\n' "$MANAGED_MARKER"
+    printf '# project-dir: %s\n' "$PROJECT_DIR"
+    printf 'export PYTHONPATH=%s"${PYTHONPATH:+:$PYTHONPATH}"\n' "$quoted_src"
+    printf '%s\n' 'exec /usr/bin/python3 -m term_saver "$@"'
+  } >"$LAUNCHER_PATH"
+  chmod 0755 -- "$LAUNCHER_PATH"
+  echo "Installed launcher $LAUNCHER_PATH"
+}
+
+install_launcher() {
   mkdir -p "$LOCAL_BIN_DIR"
-  if [[ -L "$LAUNCHER_LINK" ]]; then
-    if [[ "$(readlink -f -- "$LAUNCHER_LINK" 2>/dev/null || true)" == "$(readlink -f -- "$LAUNCHER_TARGET")" ]]; then
-      echo "Launcher already linked: $LAUNCHER_LINK"
+  if [[ -L "$LAUNCHER_PATH" ]]; then
+    local link_dest target_legacy
+    link_dest="$(readlink -m -- "$LAUNCHER_PATH" 2>/dev/null || true)"
+    target_legacy="$(readlink -m -- "$LEGACY_LAUNCHER_TARGET" 2>/dev/null || true)"
+    if [[ -n "$link_dest" && -n "$target_legacy" && "$link_dest" == "$target_legacy" ]]; then
+      rm -f -- "$LAUNCHER_PATH"
+      write_managed_launcher
     else
-      echo "warning: $LAUNCHER_LINK already points elsewhere; leaving it unchanged" >&2
+      echo "warning: $LAUNCHER_PATH already points elsewhere; leaving it unchanged" >&2
     fi
-  elif [[ -e "$LAUNCHER_LINK" ]]; then
-    echo "warning: $LAUNCHER_LINK already exists and is not a symlink; leaving it unchanged" >&2
+  elif [[ -e "$LAUNCHER_PATH" ]]; then
+    if [[ -f "$LAUNCHER_PATH" ]] && grep -Fqx -- "$MANAGED_MARKER" "$LAUNCHER_PATH"; then
+      write_managed_launcher
+    else
+      echo "warning: $LAUNCHER_PATH already exists and is not managed by term-saver; leaving it unchanged" >&2
+    fi
   else
-    ln -s -- "$LAUNCHER_TARGET" "$LAUNCHER_LINK"
-    echo "Linked $LAUNCHER_LINK -> $LAUNCHER_TARGET"
+    write_managed_launcher
   fi
 }
 
@@ -41,15 +64,15 @@ render_unit() {
   mkdir -p "$UNIT_DIR"
   # Render the unit in one regex pass with Python: substitutions are never
   # rescanned (so a project path containing "@USER@" stays literal), and values
-  # are escaped for systemd's double-quoted ExecStart argument syntax plus the
-  # unit's %-specifier expansion.
+  # are escaped for systemd's double-quoted Environment syntax plus the unit's
+  # %-specifier expansion.
   local rendered
   rendered="$(
-    /usr/bin/python3 - "$TEMPLATE" "$PROJECT_DIR" "$USER_NAME" "$mode" "$distro" <<'PY'
+    /usr/bin/python3 - "$TEMPLATE" "$SRC_DIR" "$USER_NAME" "$mode" "$distro" <<'PY'
 import re
 import sys
 
-template_path, project_dir, user_name, mode, distro = sys.argv[1:6]
+template_path, src_dir, user_name, mode, distro = sys.argv[1:6]
 with open(template_path, encoding="utf-8") as handle:
     template = handle.read()
 
@@ -68,10 +91,10 @@ def escape_description(value: str) -> str:
 
 
 replacements = {
-    "@PROJECT_DIR@": escape_exec_argument(project_dir),
+    "@SRC_DIR@": escape_exec_argument(src_dir),
     "@USER@": escape_description(user_name),
 }
-output = re.sub(r"@PROJECT_DIR@|@USER@", lambda match: replacements[match.group(0)], template)
+output = re.sub(r"@SRC_DIR@|@USER@", lambda match: replacements[match.group(0)], template)
 
 if mode == "wsl":
     lines = []
@@ -94,12 +117,13 @@ if [[ ! -f "$TEMPLATE" ]]; then
   echo "error: missing unit template: $TEMPLATE" >&2
   exit 1
 fi
-if [[ ! -x "$LAUNCHER_TARGET" ]]; then
-  chmod +x "$LAUNCHER_TARGET"
+if [[ ! -d "$SRC_DIR/term_saver" ]]; then
+  echo "error: missing package directory: $SRC_DIR/term_saver" >&2
+  exit 1
 fi
 
 if is_wsl; then
-  link_launcher
+  install_launcher
   if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
     render_unit "wsl"
     systemctl --user daemon-reload
@@ -107,9 +131,9 @@ if is_wsl; then
     echo "term-saver installed and started (WSL mode, systemd user service)."
   else
     echo "WSL detected without an active systemd user session."
-    echo "Launcher installed at $LAUNCHER_LINK."
+    echo "Launcher installed at $LAUNCHER_PATH."
     echo "To run the background daemon manually:"
-    echo "  $LAUNCHER_LINK daemon"
+    echo "  $LAUNCHER_PATH daemon"
     echo "Or enable systemd in /etc/wsl.conf ([boot] systemd=true), restart WSL, and re-run ./install.sh."
   fi
   echo "Try it now with: term-saver show --terminal --duration 6"
@@ -130,7 +154,7 @@ if [[ ! -f "$STATE_FILE" ]]; then
 fi
 
 render_unit "gnome"
-link_launcher
+install_launcher
 
 systemctl --user daemon-reload
 systemctl --user enable --now term-saver.service

@@ -21,10 +21,13 @@ git clone https://github.com/sudo-ramonkey/term-saver.git
 cd term-saver
 
 # Preview immediately in your current terminal (no GTK/VTE required)
-./bin/term-saver show --terminal --duration 10
+PYTHONPATH=src python3 -m term_saver show --terminal --duration 10
 
 # Or install the idle-monitoring daemon (auto-detects GNOME Wayland or WSL)
 ./install.sh
+
+# Or install as a standard Python package (provides the `term-saver` command)
+pip install --user .   # or: pipx install .
 ```
 
 ## Animations
@@ -109,12 +112,13 @@ Ensure `~/.local/bin` is on your `PATH` so you can run `term-saver` from anywher
 ### On GNOME Wayland
 
 `install.sh` writes `~/.config/systemd/user/term-saver.service` (`Type=simple`,
-`ExecStart="/usr/bin/python3" "<repo>/bin/term-saver" daemon`,
+`Environment="PYTHONPATH=<repo>/src"`,
+`ExecStart="/usr/bin/python3" -m term_saver daemon`,
 `Restart=on-failure`, `RestartSec=3`, `RestartPreventExitStatus=2`,
 `WantedBy=default.target`), reloads the user manager, and runs
-`systemctl --user enable --now term-saver.service`. The project path is quoted
-and `%` is escaped as `%%`. It also links `~/.local/bin/term-saver` to
-`<repo>/bin/term-saver` (without clobbering an unrelated file) and runs:
+`systemctl --user enable --now term-saver.service`. Special characters in the
+path are escaped for systemd. It also generates a managed launcher script at
+`~/.local/bin/term-saver` (without clobbering an unrelated file) and runs:
 
 ```bash
 gsettings set org.gnome.desktop.session idle-delay 0
@@ -132,12 +136,12 @@ still locks; the daemon does not show the saver while
 `install.sh` automatically detects WSL and:
 
 - Skips all `gsettings` / GNOME calls.
-- Links `~/.local/bin/term-saver` to `<repo>/bin/term-saver`.
+- Installs a managed launcher script at `~/.local/bin/term-saver`.
 - If systemd user services are active (`systemctl --user show-environment`
   succeeds), installs and starts `~/.config/systemd/user/term-saver.service`
   without `graphical-session.target` dependencies and preserves
   `WSL_DISTRO_NAME` in the unit environment.
-- If systemd is not active in WSL, keeps the `~/.local/bin/term-saver` symlink
+- If systemd is not active in WSL, keeps the `~/.local/bin/term-saver` launcher
   and prints instructions to either run `term-saver daemon` manually or enable
   systemd in `/etc/wsl.conf`:
 
@@ -172,8 +176,8 @@ Set `wsl_backend` in `~/.config/term-saver/config.toml` or pass `--backend` to
 ```
 
 - **All platforms:** stops, disables, and removes the systemd user unit (if
-  available) and removes `~/.local/bin/term-saver` only if it is a symlink
-  pointing at this repo.
+  available) and removes `~/.local/bin/term-saver` only if it is managed by
+  this repo (or is a legacy symlink pointing at this repo's former `bin/` script).
 - **GNOME Wayland:** restores `org.gnome.desktop.session idle-delay` from
   `~/.config/term-saver/install-state` (falling back to `uint32 300`). The state
   file is deleted only after `gsettings set` succeeds, so a failed restore can

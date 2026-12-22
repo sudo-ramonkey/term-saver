@@ -8,7 +8,6 @@ import signal
 import subprocess
 import sys
 import time
-from pathlib import Path
 
 import gi
 
@@ -28,7 +27,7 @@ except (ImportError, ValueError):  # pragma: no cover - older PyGObject
         return GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signum, handler)
 
 
-from . import log  # noqa: E402
+from . import log, with_package_pythonpath  # noqa: E402
 from .runtime import open_lock, runtime_dir  # noqa: E402
 
 IDLE_POLL_MS = 500
@@ -43,8 +42,6 @@ IDLE_IFACE = "org.gnome.Mutter.IdleMonitor"
 SCREENSAVER_DEST = "org.gnome.ScreenSaver"
 SCREENSAVER_PATH = "/org/gnome/ScreenSaver"
 SCREENSAVER_IFACE = "org.gnome.ScreenSaver"
-
-BIN_PATH = Path(__file__).resolve().parent.parent.parent / "bin" / "term-saver"
 
 
 def _systemd_user_environment() -> dict[str, str]:
@@ -299,14 +296,14 @@ class Daemon:
 
         if not env.get("WAYLAND_DISPLAY") and not env.get("DISPLAY"):
             log("warning: session has neither WAYLAND_DISPLAY nor DISPLAY; UI launch will likely fail")
-        return env
+        return with_package_pythonpath(env)
 
     def _launch_ui(self) -> None:
         if self.stopping or self.child is not None:
             return
         now = time.monotonic()
         env = self._build_ui_env()
-        cmd = [sys.executable or "/usr/bin/python3", str(BIN_PATH), "show"]
+        cmd = [sys.executable or "/usr/bin/python3", "-m", "term_saver", "show"]
         try:
             self.child = subprocess.Popen(
                 cmd,

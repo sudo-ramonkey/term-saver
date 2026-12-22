@@ -30,13 +30,11 @@ except (ImportError, ValueError):  # pragma: no cover - older PyGObject
         return GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signum, handler)
 
 
-from . import APP_ID, log  # noqa: E402
+from . import APP_ID, log, with_package_pythonpath  # noqa: E402
 from .animations import REGISTRY, resolve_pool  # noqa: E402
 from .config import Config  # noqa: E402
 from .runtime import open_lock, runtime_dir  # noqa: E402
 from .wsl import is_wsl  # noqa: E402
-
-BIN_PATH = Path(__file__).resolve().parent.parent.parent / "bin" / "term-saver"
 
 UI_IDLE_POLL_MS = 200
 UI_IDLE_DROP_MS = 500
@@ -242,7 +240,7 @@ class SaverWindow:
 
     def spawn_animate(self) -> None:
         argv = self.ui.animate_argv()
-        envv = [f"{key}={value}" for key, value in os.environ.items()]
+        envv = [f"{key}={value}" for key, value in with_package_pythonpath(os.environ.copy()).items()]
         try:
             self.vte.spawn_async(
                 pty_flags=Vte.PtyFlags.DEFAULT,
@@ -424,7 +422,8 @@ class SaverUI:
     def animate_argv(self) -> list[str]:
         return [
             sys.executable or "/usr/bin/python3",
-            str(BIN_PATH),
+            "-m",
+            "term_saver",
             "_animate",
             "--animation",
             self.animation,

@@ -1,4 +1,3 @@
-#!/usr/bin/python3
 """term-saver command line entry point."""
 
 from __future__ import annotations
@@ -6,16 +5,10 @@ from __future__ import annotations
 import argparse
 import math
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src"
-if str(SRC) not in sys.path:
-    sys.path.insert(0, str(SRC))
-
-from term_saver import __version__  # noqa: E402
-from term_saver import config as config_mod  # noqa: E402
-from term_saver.animations import REGISTRY, describe  # noqa: E402
+from . import __version__
+from . import config as config_mod
+from .animations import REGISTRY, describe
 
 
 def _frame_rate(value: str) -> int:
@@ -79,7 +72,7 @@ def _print_animations() -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="term-saver",
-        description="Terminal screensaver for GNOME Wayland with OLED burn-in protection.",
+        description="Terminal screensaver for GNOME Wayland and WSL with OLED burn-in protection.",
     )
     parser.add_argument("--version", action="version", version=f"term-saver {__version__}")
     parser.add_argument(
@@ -91,14 +84,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     daemon_parser = subparsers.add_parser(
         "daemon",
-        help="watch user idle time via Mutter and show the screensaver after idle_seconds (default command)",
-        description="Watch user idle time via Mutter IdleMonitor and show the screensaver when idle.",
+        help="watch user idle time and show the screensaver after idle_seconds (default command)",
+        description="Watch user idle time via Mutter IdleMonitor or Windows GetLastInputInfo and show the screensaver when idle.",
     )
     daemon_parser.set_defaults(func=_cmd_daemon)
 
     show_parser = subparsers.add_parser(
         "show",
-        help="force-run the screensaver UI now in the foreground",
+        help="force-run the screensaver UI now",
         description="Run the screensaver UI immediately, without waiting for idle time.",
     )
     show_parser.add_argument(
@@ -151,11 +144,11 @@ def _cmd_daemon(args: argparse.Namespace) -> int:
     except config_mod.ConfigError as exc:
         print(f"term-saver: error: {exc}", file=sys.stderr)
         return 2
-    from term_saver import wsl
+    from . import wsl
 
     if wsl.is_wsl():
         return wsl.run_wsl_daemon(cfg)
-    from term_saver import daemon
+    from . import daemon
 
     return daemon.run_daemon(cfg)
 
@@ -167,10 +160,10 @@ def _cmd_show(args: argparse.Namespace) -> int:
         print(f"term-saver: error: {exc}", file=sys.stderr)
         return 2
 
-    from term_saver import wsl
+    from . import wsl
 
     if args.terminal or args.backend == "terminal":
-        from term_saver import terminal_ui
+        from . import terminal_ui
 
         return terminal_ui.run(
             cfg,
@@ -189,7 +182,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
         )
 
     try:
-        from term_saver import ui
+        from . import ui
     except (ImportError, ValueError) as exc:
         print(
             f"term-saver: error: GTK4/VTE backend unavailable ({exc}). "
@@ -206,7 +199,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
 
 
 def _cmd_animate(args: argparse.Namespace) -> int:
-    from term_saver import animate
+    from . import animate
 
     try:
         allow = config_mod.parse_name_list(args.animations)
@@ -243,7 +236,3 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 2
     return args.func(args)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

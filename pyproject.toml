@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "term-saver"
+version = "1.0.0"
+description = "OLED-friendly truecolour terminal screensaver for GNOME Wayland and WSL."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/sudo-ramonkey/term-saver"
+Screenshots = "https://github.com/sudo-ramonkey/term-saver/blob/main/docs/screenshots.md"
+
+[project.scripts]
+term-saver = "term_saver.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
