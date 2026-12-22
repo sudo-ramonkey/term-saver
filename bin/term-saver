@@ -1,0 +1,193 @@
+#!/usr/bin/python3
+"""term-saver command line entry point."""
+
+from __future__ import annotations
+
+import argparse
+import math
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from term_saver import __version__  # noqa: E402
+from term_saver import config as config_mod  # noqa: E402
+from term_saver.animations import REGISTRY, describe  # noqa: E402
+
+
+def _frame_rate(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not an integer: {value!r}") from exc
+    if not 1 <= number <= 240:
+        raise argparse.ArgumentTypeError("must be between 1 and 240")
+    return number
+
+
+MIN_EVENT_SECONDS = 0.05
+MAX_DURATION_SECONDS = 1_000_000.0
+MAX_CONFIG_SECONDS = 7 * 86400.0
+
+
+def _bounded_seconds(lo: float, hi: float, what: str):
+    def parse(value: str) -> float:
+        try:
+            number = float(value)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError(f"not a number: {value!r}") from exc
+        if not math.isfinite(number) or not (lo <= number <= hi):
+            raise argparse.ArgumentTypeError(f"must be a finite number between {lo:g} and {hi:g}")
+        return number
+
+    parse.__name__ = what
+    return parse
+
+
+_duration_seconds = _bounded_seconds(MIN_EVENT_SECONDS, MAX_DURATION_SECONDS, "duration")
+_animation_seconds = _bounded_seconds(MIN_EVENT_SECONDS, MAX_CONFIG_SECONDS, "animation-seconds")
+
+
+def _animation_name(value: str) -> str:
+    name = value.strip()
+    if name != "random" and name not in REGISTRY:
+        choices = ", ".join(["random", *REGISTRY])
+        raise argparse.ArgumentTypeError(f"unknown animation {value!r} (choose from: {choices})")
+    return name
+
+
+def _print_animations() -> None:
+    width = max(len(name) for name in REGISTRY)
+    print('Available animations (use with --animation NAME, or "random"):')
+    for name in REGISTRY:
+        print(f"  {name:<{width}}  {describe(name)}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="term-saver",
+        description="Terminal screensaver for GNOME Wayland with OLED burn-in protection.",
+    )
+    parser.add_argument("--version", action="version", version=f"term-saver {__version__}")
+    parser.add_argument(
+        "--list-animations",
+        action="store_true",
+        help="list the available animations with their descriptions and exit",
+    )
+    subparsers = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    daemon_parser = subparsers.add_parser(
+        "daemon",
+        help="watch user idle time via Mutter and show the screensaver after idle_seconds (default command)",
+        description="Watch user idle time via Mutter IdleMonitor and show the screensaver when idle.",
+    )
+    daemon_parser.set_defaults(func=_cmd_daemon)
+
+    show_parser = subparsers.add_parser(
+        "show",
+        help="force-run the screensaver UI now in the foreground",
+        description="Run the screensaver UI immediately, without waiting for idle time.",
+    )
+    show_parser.add_argument(
+        "--animation",
+        metavar="NAME",
+        type=_animation_name,
+        default=None,
+        help='animation to run (or "random"; overrides config)',
+    )
+    show_parser.add_argument("--frame-rate", metavar="N", type=_frame_rate, default=None, help="frame rate (1-240)")
+    show_parser.add_argument(
+        "--duration",
+        metavar="SECONDS",
+        type=_duration_seconds,
+        default=None,
+        help="exit after this many seconds (0.05-1000000; testing aid)",
+    )
+    show_parser.set_defaults(func=_cmd_show)
+
+    return parser
+
+
+def build_animate_parser() -> argparse.ArgumentParser:
+    """Internal worker parser, kept out of the public `--help` output."""
+    parser = argparse.ArgumentParser(prog="term-saver _animate")
+    parser.add_argument("--animation", type=_animation_name, default="random")
+    parser.add_argument("--animations", default="")
+    parser.add_argument("--exclude-animations", default="")
+    parser.add_argument("--animation-seconds", type=_animation_seconds, default=45.0)
+    parser.add_argument("--frame-rate", type=_frame_rate, default=30)
+    parser.set_defaults(func=_cmd_animate)
+    return parser
+
+
+def _cmd_daemon(args: argparse.Namespace) -> int:
+    try:
+        cfg = config_mod.load_config()
+    except config_mod.ConfigError as exc:
+        print(f"term-saver: error: {exc}", file=sys.stderr)
+        return 2
+    from term_saver import daemon
+
+    return daemon.run_daemon(cfg)
+
+
+def _cmd_show(args: argparse.Namespace) -> int:
+    from term_saver import ui
+
+    try:
+        cfg = config_mod.load_config()
+        return ui.run(
+            cfg,
+            animation=args.animation,
+            frame_rate=args.frame_rate,
+            duration=args.duration,
+        )
+    except config_mod.ConfigError as exc:
+        print(f"term-saver: error: {exc}", file=sys.stderr)
+        return 2
+
+
+def _cmd_animate(args: argparse.Namespace) -> int:
+    from term_saver import animate
+
+    try:
+        allow = config_mod.parse_name_list(args.animations)
+        exclude = config_mod.parse_name_list(args.exclude_animations)
+        if any(name not in REGISTRY for name in (*allow, *exclude)):
+            return 2
+        return animate.run_animate(
+            animation=args.animation,
+            animations=allow,
+            exclude_animations=exclude,
+            animation_seconds=args.animation_seconds,
+            frame_rate=args.frame_rate,
+        )
+    except config_mod.ConfigError:
+        return 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    if argv is None:
+        argv = sys.argv[1:]
+    if not argv:
+        argv = ["daemon"]
+    if argv[0] == "_animate":
+        parser = build_animate_parser()
+        args = parser.parse_args(argv[1:])
+        return args.func(args)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.list_animations:
+        _print_animations()
+        return 0
+    if not hasattr(args, "func"):
+        parser.print_help()
+        return 2
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
