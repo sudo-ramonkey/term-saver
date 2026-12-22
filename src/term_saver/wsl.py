@@ -407,7 +407,9 @@ def build_wt_command(
     if not wsl:
         raise FileNotFoundError("wsl.exe not found")
 
-    cmd = [wt, "--window", "new", "--fullscreen", "--", wsl]
+    # wt.exe runs as a Windows process and cannot resolve Linux /mnt/... paths.
+    wsl_arg = wsl_exe if (wsl_exe and not wsl_exe.startswith("/")) else "wsl.exe"
+    cmd = [wt, "--window", "new", "--fullscreen", "--", wsl_arg]
     target_distro = distro if distro is not None else os.environ.get("WSL_DISTRO_NAME", "")
     if target_distro:
         cmd.extend(["-d", target_distro])
