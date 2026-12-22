@@ -74,6 +74,10 @@ while ($true) {
 """
 
 
+class WslInteropError(RuntimeError):
+    """Raised when WSL cannot execute Windows .exe binaries (e.g. ENOEXEC)."""
+
+
 def is_wsl() -> bool:
     """Return True when running inside Windows Subsystem for Linux."""
     if os.environ.get("WSL_DISTRO_NAME") or os.environ.get("WSL_INTEROP"):
@@ -88,11 +92,83 @@ def is_wsl() -> bool:
     return False
 
 
+def check_wsl_interop() -> tuple[bool, str]:
+    """Check whether WSL Windows-interop (.exe execution) appears enabled."""
+    wsl_conf = Path("/etc/wsl.conf")
+    try:
+        conf_text = wsl_conf.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        conf_text = ""
+    if conf_text:
+        section = ""
+        for raw_line in conf_text.splitlines():
+            line = raw_line.split("#", 1)[0].split(";", 1)[0].strip()
+            if not line:
+                continue
+            if line.startswith("[") and line.endswith("]"):
+                section = line[1:-1].strip().lower()
+                continue
+            if section == "interop" and "=" in line:
+                key, _, value = line.partition("=")
+                if key.strip().lower() == "enabled" and value.strip().lower() in ("false", "0", "no"):
+                    return False, "/etc/wsl.conf has [interop] enabled=false"
+
+    binfmt_status = Path("/proc/sys/fs/binfmt_misc/status")
+    if binfmt_status.exists():
+        try:
+            status = binfmt_status.read_text(encoding="ascii", errors="ignore").strip().lower()
+        except OSError:
+            status = ""
+        if status and status != "enabled":
+            return False, "/proc/sys/fs/binfmt_misc/status is disabled"
+        entries = sorted(glob.glob("/proc/sys/fs/binfmt_misc/WSLInterop*"))
+        if not entries:
+            return False, "WSLInterop is not registered in /proc/sys/fs/binfmt_misc"
+        any_enabled = False
+        for entry in entries:
+            try:
+                content = Path(entry).read_text(encoding="ascii", errors="ignore").lstrip().lower()
+            except OSError:
+                continue
+            if content.startswith("enabled"):
+                any_enabled = True
+                break
+        if not any_enabled:
+            return False, "WSLInterop is disabled in /proc/sys/fs/binfmt_misc"
+
+    return True, ""
+
+
+def format_interop_help(reason: str, exe_path: str | None = None) -> str:
+    """Format an actionable error message when Windows .exe execution fails."""
+    target = f" ({exe_path})" if exe_path else ""
+    return (
+        f"WSL interop unavailable{target}: {reason}. "
+        "To re-enable Windows .exe execution: run 'wsl --shutdown' in Windows PowerShell and reopen WSL, "
+        "or register binfmt_misc with "
+        "\"sudo sh -c 'echo :WSLInterop:M::MZ::/init:PF > /proc/sys/fs/binfmt_misc/register'\" "
+        "(or \"echo 1 > /proc/sys/fs/binfmt_misc/WSLInterop\" if disabled), "
+        "and confirm /etc/wsl.conf does not set [interop] enabled=false. "
+        "Standalone mode still works without interop: term-saver show --terminal"
+    )
+
+
+def _interop_socket_live(path: str) -> bool:
+    if not path or not os.path.exists(path):
+        return False
+    base = os.path.basename(path)
+    if base.endswith("_interop"):
+        prefix = base[:-8]
+        if prefix.isdigit() and not os.path.exists(f"/proc/{prefix}"):
+            return False
+    return True
+
+
 def ensure_wsl_interop_env(env: dict[str, str] | None = None) -> dict[str, str]:
     """Ensure WSL_INTEROP points to a live /run/WSL/*_interop socket if available."""
     out = os.environ.copy() if env is None else env
     current = out.get("WSL_INTEROP", "")
-    if current and os.path.exists(current):
+    if _interop_socket_live(current):
         return out
     try:
         candidates = sorted(
@@ -103,7 +179,7 @@ def ensure_wsl_interop_env(env: dict[str, str] | None = None) -> dict[str, str]:
     except OSError:
         candidates = []
     for candidate in candidates:
-        if os.path.exists(candidate):
+        if _interop_socket_live(candidate):
             out["WSL_INTEROP"] = candidate
             break
     return out
@@ -247,7 +323,8 @@ def resolve_wsl_backend(requested: str, *, interactive: bool) -> str:
         raise ValueError(f"invalid WSL backend {requested!r} (choose from: {', '.join(VALID_BACKENDS)})")
     if choice != "auto":
         return choice
-    if find_windows_exe("wt.exe") and find_windows_exe("wsl.exe"):
+    interop_ok, _ = check_wsl_interop()
+    if interop_ok and find_windows_exe("wt.exe") and find_windows_exe("wsl.exe"):
         return "wt"
     if _has_wslg_display() and _can_import_gtk_vte():
         return "wslg"
@@ -412,8 +489,11 @@ class WindowsIdleMonitor:
             log(f"started Windows idle monitor (pid {self.proc.pid})")
             return True
         except OSError as exc:
-            self._log_error(f"failed to start powershell.exe idle monitor: {exc}")
             self.proc = None
+            if exc.errno == errno.ENOEXEC:
+                _, reason = check_wsl_interop()
+                raise WslInteropError(format_interop_help(reason or str(exc), ps)) from exc
+            self._log_error(f"failed to start powershell.exe idle monitor: {exc}")
             self._schedule_restart(now)
             return False
 
@@ -583,6 +663,20 @@ def run_wsl_show(
     try:
         result = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, check=False)
     except OSError as exc:
+        if exc.errno == errno.ENOEXEC:
+            if requested.strip().lower() == "auto" and sys.stdout.isatty():
+                log(f"warning: cannot launch wt.exe ({exc}); falling back to current terminal")
+                from . import terminal_ui
+
+                return terminal_ui.run(
+                    config,
+                    animation=animation,
+                    frame_rate=frame_rate,
+                    duration=duration,
+                )
+            _, reason = check_wsl_interop()
+            log(f"error: {format_interop_help(reason or str(exc), cmd[0])}")
+            return 2
         log(f"error: failed to launch Windows Terminal: {exc}")
         return 1
     return result.returncode
@@ -646,6 +740,12 @@ class WslDaemon:
             return 0
 
         self.lock_path = base / "ui.lock"
+        interop_ok, interop_reason = check_wsl_interop()
+        if not interop_ok:
+            log(f"error: {format_interop_help(interop_reason)}")
+            if lock_fd is not None:
+                os.close(lock_fd)
+            return 2
         try:
             self.backend = resolve_wsl_backend(self.config.wsl_backend, interactive=False)
         except (ValueError, RuntimeError) as exc:
@@ -666,7 +766,11 @@ class WslDaemon:
                 f"({self.config.idle_seconds:g} s), pid {os.getpid()}"
             )
             while not self.stopping:
-                sample = self.monitor.poll_line(timeout=IDLE_POLL_MS / 1000.0)
+                try:
+                    sample = self.monitor.poll_line(timeout=IDLE_POLL_MS / 1000.0)
+                except WslInteropError as exc:
+                    log(f"error: {exc}")
+                    return 2
                 now = time.monotonic()
                 self._update_active_ui(now)
                 if sample is not None:

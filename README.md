@@ -310,3 +310,17 @@ runs it prints nothing except ANSI escape sequences; driver diagnostics go to
 - On WSL, verify interop works with `powershell.exe -NoProfile -Command "echo ok"`
   and that Windows Terminal is installed (`wt.exe`). If `wt.exe` is unavailable,
   use `term-saver show --terminal` or install GTK 4 + VTE for the `wslg` backend.
+- If WSL logs `[Errno 8] Exec format error` on `powershell.exe` or `wt.exe`,
+  the `WSLInterop` `binfmt_misc` handler is missing or disabled (common after
+  enabling systemd on some WSL builds). Fix it by running `wsl --shutdown` in
+  Windows PowerShell and reopening WSL, or re-register it manually:
+
+  ```bash
+  # If /proc/sys/fs/binfmt_misc/WSLInterop does not exist:
+  sudo sh -c 'echo :WSLInterop:M::MZ::/init:PF > /proc/sys/fs/binfmt_misc/register'
+  # If it exists but is disabled:
+  sudo sh -c 'echo 1 > /proc/sys/fs/binfmt_misc/WSLInterop'
+  ```
+
+  Also confirm `/etc/wsl.conf` does not set `[interop] enabled=false`.
+  `term-saver show --terminal` works even when Windows interop is unavailable.

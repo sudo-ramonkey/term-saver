@@ -124,6 +124,26 @@ fi
 
 if is_wsl; then
   install_launcher
+  if [[ -f /proc/sys/fs/binfmt_misc/status ]]; then
+    binfmt_state="$(tr -d '[:space:]' </proc/sys/fs/binfmt_misc/status 2>/dev/null || true)"
+    interop_ready=0
+    if [[ "$binfmt_state" == "enabled" ]]; then
+      for entry in /proc/sys/fs/binfmt_misc/WSLInterop*; do
+        if [[ -f "$entry" ]] && head -n 1 -- "$entry" 2>/dev/null | grep -q '^enabled$'; then
+          interop_ready=1
+          break
+        fi
+      done
+    fi
+    if [[ "$interop_ready" -eq 0 ]]; then
+      echo "warning: WSLInterop is not enabled in /proc/sys/fs/binfmt_misc." >&2
+      echo "  Running Windows .exe files (powershell.exe / wt.exe) will fail with Exec format error." >&2
+      echo "  Fix: run 'wsl --shutdown' in Windows PowerShell and reopen WSL, or run:" >&2
+      echo "    sudo sh -c 'echo :WSLInterop:M::MZ::/init:PF > /proc/sys/fs/binfmt_misc/register'" >&2
+      echo "  (If WSLInterop exists but is disabled, run: sudo sh -c 'echo 1 > /proc/sys/fs/binfmt_misc/WSLInterop')" >&2
+      echo "  Standalone mode still works without interop: term-saver show --terminal" >&2
+    fi
+  fi
   if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
     render_unit "wsl"
     systemctl --user daemon-reload
